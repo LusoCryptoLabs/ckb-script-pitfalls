@@ -1001,3 +1001,57 @@ fn p20_a_relative_since_read_from_another_input() {
         refused(&cooldown_tx(build, 0, Some(blocks_old(99))), 3, "20 control: another input, one block short");
     }
 }
+
+// --- 21: keyed-lock ---------------------------------------------------------------
+
+/// Alice holds two cells of 1,000 CKB under `keyed-lock`. She authorizes one payment of
+/// 1,000 CKB to Bob from cell `authorized`. The transaction spends cell `spent` with that
+/// witness and sends the 1,000 CKB to `to`.
+fn keyed_tx(build: Build, authorized: usize, spent: usize, to: &str) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "keyed-lock"));
+    let key = [0xA1u8; 32];
+    let lock = ctx.build_script(&code, Bytes::from(key.to_vec())).expect("lock");
+    let bob = wallet(&mut ctx, "bob");
+    let to = wallet(&mut ctx, to);
+    let cells: Vec<_> = (0..2)
+        .map(|_| ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(lock.clone()).build(), Bytes::new()))
+        .collect();
+    assert_ne!(cells[0].as_slice(), cells[1].as_slice(), "two cells, two out points");
+
+    // What Alice authorized: her key, the cell she spends (the fixed build's message names
+    // it; as first written the message does not), and the output paying Bob.
+    let payment = CellOutput::new_builder().capacity(CAP.pack()).lock(bob).build();
+    let mut message = key.to_vec();
+    if build == Fixed {
+        message.extend_from_slice(cells[authorized].as_slice());
+    }
+    message.extend_from_slice(payment.as_slice());
+    message.extend_from_slice(&0u64.to_le_bytes());
+    let witness = WitnessArgs::new_builder().lock(bytes_opt(&blake2b_256(&message))).build();
+
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(cells[spent].clone()).build())
+        .output(CellOutput::new_builder().capacity(CAP.pack()).lock(to).build())
+        .output_data(Bytes::new().pack())
+        .witness(witness.as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p21_a_signed_message_that_works_twice() {
+    // Alice authorized one payment to Bob, from her first cell. The same witness, byte for
+    // byte, spends her second cell to Bob as well.
+    let replay = |b| keyed_tx(b, 0, 1, "bob");
+    passed(&replay(Vulnerable), "21 vulnerable: the witness for one cell spends the other");
+    refused(&replay(Fixed), 3, "21 fixed: the message names the first cell");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the payment as authorized passes, from either cell when that is the
+        // cell named; the same witness over another output is refused, so the message is
+        // checked on both builds.
+        passed(&keyed_tx(build, 0, 0, "bob"), "21 control: the payment Alice authorized");
+        passed(&keyed_tx(build, 1, 1, "bob"), "21 control: the same from her second cell, authorized for it");
+        refused(&keyed_tx(build, 0, 0, "mallory"), 3, "21 control: the witness with another payee");
+    }
+}

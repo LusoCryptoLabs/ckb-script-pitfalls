@@ -59,6 +59,7 @@ to its real test.
 | [18](general/18-a-verifiers-answer-is-not-read.md) | A verifier's answer is not read | A proof check returns `Ok(false)` for a well formed proof that is false, and the script only propagates the error |
 | [19](general/19-a-payee-read-from-a-witness-nobody-signs.md) | A payee read from a witness nobody signs | A term taken from a witness field no signature covers is chosen by whoever builds the transaction |
 | [20](general/20-a-relative-since-read-from-another-input.md) | A relative `since` read from another input | A relative `since` proves the age of its own input; read from any input or the first, an old cell opens a new one |
+| [21](general/21-a-signed-message-that-works-twice.md) | A signed message that works twice | A message that names the outputs and not the cell it spends is valid again for the owner's next cell |
 
 ## Run them
 

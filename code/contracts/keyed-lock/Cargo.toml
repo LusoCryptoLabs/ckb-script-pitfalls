@@ -1,0 +1,13 @@
+[package]
+name = "keyed-lock"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Toy lock for pitfall 21: a cell spent with a keyed hash over a message, standing in for a signature"
+
+[features]
+fixed = []
+
+[dependencies]
+ckb-std = "0.15"
+blake2b-ref = "0.3"
