@@ -1,5 +1,7 @@
 # Before mainnet
 
+中文: [上主网之前](BEFORE-MAINNET.zh-CN.md)
+
 Twenty questions a project answers in writing before it holds other people's money on CKB
 mainnet. Each one names a way a script can lose funds or stop working, and each can be
 checked before launch.
