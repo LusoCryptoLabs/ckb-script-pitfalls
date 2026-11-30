@@ -98,15 +98,15 @@ fixed build accepts.
 | `timed-lock` | 09 | 2026-09-18 | nobody yet |
 | `payload-type` | 10 | 2026-09-18 | nobody yet |
 | `owned-type` | 03, 07 | 2026-11-05 | the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
-| `allowance-lock` | 16 | 2026-11-05 | the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
+| `allowance-lock` | 16 | 2026-11-30 | the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
 | `epoch-lock` | 17 | 2026-11-07 | nobody yet |
-| `fee-type` | 01, 02, 13 | 2026-11-19 | gpBlockchain ([#8](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/issues/8)), the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
+| `fee-type` | 01, 02, 13 | 2026-11-30 | gpBlockchain ([#8](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/issues/8)), the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
 | `payout-lock` | 01, 02 | 2026-11-19 | gpBlockchain ([#8](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/issues/8)) |
 | `delegate-vault` | 15 | 2026-11-19 | the maintainers ([#9](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/9), [#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
 | `list-lock` | 18 | 2026-11-30 | nobody yet |
 | `order-type` | 19 | 2026-11-30 | the maintainers |
 | `cooldown-lock` | 20 | 2026-11-30 | nobody yet |
-| `keyed-lock` | 21 | 2026-11-30 | nobody yet |
+| `keyed-lock` | 21 | 2026-11-30 | the maintainers |
 | `receipt-vault` | 22 | 2026-11-30 | the maintainers |
 | `frozen-type` | 23 | 2026-11-30 | nobody yet |
 | `publish-lock` | 24 | 2026-11-30 | nobody yet |

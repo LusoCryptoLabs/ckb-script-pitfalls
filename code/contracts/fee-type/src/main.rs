@@ -9,7 +9,8 @@
 //!     cells with different fees are two script groups; both read the same outputs, so
 //!     one output covering the larger fee satisfies both. Fixed: every instance sums
 //!     the fee of EVERY input carrying this code and owing the same treasury, each at
-//!     its own args, and demands that total, which cannot be split.
+//!     its own args, and demands that total, which cannot be split. An input carries this
+//!     code whether its type names the code by its data hash or by its type hash.
 //!   * **02, a typed output meets the capacity.** As first written, any output under the
 //!     treasury lock counts, whatever type script it carries; a hostile type meets the
 //!     capacity and the treasury cannot spend the cell. Fixed: only pure outputs count,
@@ -28,7 +29,7 @@ use ckb_std::{
 #[cfg(feature = "fixed")]
 use ckb_std::{
     ckb_types::prelude::Entity,
-    high_level::{load_cell_type, load_cell_type_hash},
+    high_level::{load_cell_data_hash, load_cell_type, load_cell_type_hash},
 };
 
 ckb_std::entry!(program_entry);
@@ -94,8 +95,7 @@ fn owed(_script: &Script, fee: u64) -> Result<u64, Err> {
 /// check: adding them here would make each treasury demand what the others are owed.
 #[cfg(feature = "fixed")]
 fn owed(script: &Script, _fee: u64) -> Result<u64, Err> {
-    let code = script.code_hash();
-    let htype = script.hash_type();
+    let code = code_of(script)?.ok_or(Err::Encoding)?;
     let args = script.args().raw_data();
     let treasury = &args[..32];
     let mut total: u64 = 0;
@@ -103,7 +103,7 @@ fn owed(script: &Script, _fee: u64) -> Result<u64, Err> {
     loop {
         match load_cell_type(i, Source::Input) {
             Ok(Some(t)) => {
-                if t.code_hash().as_slice() == code.as_slice() && t.hash_type().as_slice() == htype.as_slice() {
+                if code_of(&t)? == Some(code) {
                     let a = t.args().raw_data();
                     if a.len() == ARGS_LEN && &a[..32] == treasury {
                         let f = u64::from_le_bytes(a[32..40].try_into().map_err(|_| Err::BadArgs)?);
@@ -114,6 +114,32 @@ fn owed(script: &Script, _fee: u64) -> Result<u64, Err> {
             }
             Ok(None) => i += 1,
             Err(SysError::IndexOutOfBound) => return Ok(total),
+            Err(_) => return Err(Err::Encoding),
+        }
+    }
+}
+
+/// The data hash of the code a script runs, or `None` when its code cell is not among the
+/// cell deps. A code cell with a type script is named by the hash of its data or by the hash
+/// of that type script: one code, two code hashes, and so two scripts with the same args.
+/// Comparing code hash and hash type takes them for two codes. A script that names its code
+/// by type is resolved here through the cell deps, where the code cell of every script that
+/// runs has to be.
+#[cfg(feature = "fixed")]
+fn code_of(script: &Script) -> Result<Option<[u8; 32]>, Err> {
+    let named: [u8; 32] = script.code_hash().as_slice().try_into().map_err(|_| Err::Encoding)?;
+    // Hash type 1 names the code cell by its type script; every other names its data.
+    if script.hash_type().as_slice() != [1] {
+        return Ok(Some(named));
+    }
+    let mut i = 0;
+    loop {
+        match load_cell_type_hash(i, Source::CellDep) {
+            Ok(Some(h)) if h == named => {
+                return Ok(Some(load_cell_data_hash(i, Source::CellDep).map_err(|_| Err::Encoding)?))
+            }
+            Ok(_) => i += 1,
+            Err(SysError::IndexOutOfBound) => return Ok(None),
             Err(_) => return Err(Err::Encoding),
         }
     }

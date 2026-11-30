@@ -1345,3 +1345,384 @@ fn order_type_one_payment_answers_one_order() {
         refused(&two_orders_tx(build, true, true, 600), 5, "19: two orders paid in full, one transaction");
     }
 }
+
+// --- One code, two code hashes ----------------------------------------------------
+//
+// A code cell that has a type script can be named by the hash of its data or by the hash of
+// that type script. The two are different code hashes, so the same code with the same args is
+// two scripts and two groups. A toy that counts "the cells of this code" by code hash and hash
+// type misses the cells that name it the other way (entry 01). Each toy that counts or groups
+// is run here against that shape (2026-11-30): three accepted it and are corrected, the others
+// refuse it and their tests stay as pins.
+
+/// The script `build_script` gives, naming the code by its data hash instead.
+fn by_data(ctx: &mut Context, code: &ckb_testtool::ckb_types::packed::OutPoint, args: Bytes) -> Script {
+    ctx.build_script_with_hash_type(code, ckb_testtool::ckb_types::core::ScriptHashType::Data1, args).expect("script")
+}
+
+fn plain_cell(ctx: &mut Context, lock: &Script, capacity: u64) -> CellInput {
+    let op = ctx.create_cell(CellOutput::new_builder().capacity(capacity.pack()).lock(lock.clone()).build(), Bytes::new());
+    CellInput::new_builder().previous_output(op).build()
+}
+
+fn plain_output(lock: &Script, capacity: u64) -> CellOutput {
+    CellOutput::new_builder().capacity(capacity.pack()).lock(lock.clone()).build()
+}
+
+/// Two cells of Alice under `allowance-lock`, 1,000 CKB each and each allowing 1 CKB, one
+/// naming the code by type hash and one by data hash. Alice is paid back `to_alice`.
+fn allowance_two_references(build: Build, to_alice: u64) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "allowance-lock"));
+    let alice = wallet(&mut ctx, "alice");
+    let mallory = wallet(&mut ctx, "mallory");
+    let mut args = blake2b_256(alice.as_slice()).to_vec();
+    args.extend_from_slice(&CKB.to_le_bytes());
+    let one = ctx.build_script(&code, Bytes::from(args.clone())).expect("lock");
+    let other = by_data(&mut ctx, &code, Bytes::from(args));
+    let tx = TransactionBuilder::default()
+        .input(plain_cell(&mut ctx, &one, CAP))
+        .input(plain_cell(&mut ctx, &other, CAP))
+        .output(plain_output(&alice, to_alice))
+        .output_data(Bytes::new().pack())
+        .output(plain_output(&mallory, 2 * CAP - to_alice))
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn allowance_lock_one_code_two_code_hashes() {
+    // Each lock summed the cells of its own code hash and read all of Alice's outputs: 999 CKB
+    // answered both, and her other 1,000 CKB went to the builder. The sum now takes every
+    // input whose lock runs this code, however it names it. Both builds: it is entry 01.
+    for build in [Vulnerable, Fixed] {
+        refused(&allowance_two_references(build, CAP - CKB), 2, "16: one payback answers two cells, one per code hash");
+        passed(&allowance_two_references(build, 2 * (CAP - CKB)), "16 control: both cells paid back");
+        refused(&allowance_two_references(build, 2 * (CAP - CKB) - 1), 2, "16 control: a shannon short of both");
+    }
+}
+
+/// Two fee-type cells owing one treasury 100 CKB and 50 CKB, the first naming the code by type
+/// hash and the second by data hash. The treasury is paid `paid` CKB in one pure output.
+fn fee_two_references(build: Build, paid: u64) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "fee-type"));
+    let treasury = wallet(&mut ctx, "treasury");
+    let holder = wallet(&mut ctx, "holder");
+    let args = |fee: u64| {
+        let mut a = treasury.calc_script_hash().as_bytes().to_vec();
+        a.extend_from_slice(&(fee * CKB).to_le_bytes());
+        Bytes::from(a)
+    };
+    let one = ctx.build_script(&code, args(100)).expect("type");
+    let other = by_data(&mut ctx, &code, args(50));
+    let mut b = TransactionBuilder::default();
+    for t in [one, other] {
+        let op = ctx.create_cell(
+            CellOutput::new_builder().capacity(CAP.pack()).lock(holder.clone()).type_(Some(t).pack()).build(),
+            Bytes::new(),
+        );
+        b = b.input(CellInput::new_builder().previous_output(op).build());
+    }
+    let tx = b
+        .output(plain_output(&treasury, paid * CKB))
+        .output_data(Bytes::new().pack())
+        .output(plain_output(&holder, 100 * CKB))
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn fee_type_one_code_two_code_hashes() {
+    // Entry 01's own attack, with the two cells naming the code two ways. The corrected sum
+    // walked the inputs of its own code hash, so each instance saw one fee and 100 CKB
+    // answered 100 and 50. It now takes every input whose type runs this code.
+    passed(&fee_two_references(Vulnerable, 100), "01 vulnerable: one output of 100 answers fees of 100 and 50");
+    refused(&fee_two_references(Fixed, 100), 3, "01 fixed: the total of 150 is demanded across both code hashes");
+    for build in [Vulnerable, Fixed] {
+        passed(&fee_two_references(build, 150), "01 control: both fees paid");
+    }
+}
+
+/// One cell of 1,000 CKB under `keyed-lock` per entry of `cells`, each `(key byte, named by
+/// data hash)`, all spent in one transaction whose only output pays Bob 1,000 CKB. Every cell
+/// carries its own valid witness for that output.
+fn keyed_cells_tx(build: Build, cells: &[(u8, bool)]) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "keyed-lock"));
+    let bob = wallet(&mut ctx, "bob");
+    let payment = plain_output(&bob, CAP);
+    let mut b = TransactionBuilder::default();
+    for &(k, data) in cells {
+        let key = [k; 32];
+        let lock = if data {
+            by_data(&mut ctx, &code, Bytes::from(key.to_vec()))
+        } else {
+            ctx.build_script(&code, Bytes::from(key.to_vec())).expect("lock")
+        };
+        let input = plain_cell(&mut ctx, &lock, CAP);
+        let mut message = key.to_vec();
+        if build == Fixed {
+            message.extend_from_slice(input.previous_output().as_slice());
+        }
+        message.extend_from_slice(payment.as_slice());
+        message.extend_from_slice(&0u64.to_le_bytes());
+        b = b.input(input).witness(WitnessArgs::new_builder().lock(bytes_opt(&blake2b_256(&message))).build().as_bytes().pack());
+    }
+    let tx = b.output(payment).output_data(Bytes::new().pack()).build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn keyed_lock_two_authorizations_one_payment() {
+    // Two authorizations of the same payment to Bob, each for its own cell, put in one
+    // transaction: Bob is paid 1,000 CKB once and the other 1,000 CKB are left as fee. The toy
+    // allowed one cell per lock, which stops neither a second key nor the same key under the
+    // code's other hash. The cell must now be the transaction's first input. Both builds.
+    for build in [Vulnerable, Fixed] {
+        refused(&keyed_cells_tx(build, &[(0xA1, false), (0xA1, true)]), 5, "21: one key under two code hashes");
+        refused(&keyed_cells_tx(build, &[(0xA1, false), (0xB2, false)]), 5, "21: two keys");
+        refused(&keyed_cells_tx(build, &[(0xA1, false), (0xA1, false)]), 4, "21 control: two cells of one lock");
+        passed(&keyed_cells_tx(build, &[(0xA1, false)]), "21 control: one cell, by type hash");
+        passed(&keyed_cells_tx(build, &[(0xA1, true)]), "21 control: one cell, by data hash");
+    }
+}
+
+#[test]
+fn payout_lock_one_code_two_code_hashes() {
+    // A pin: the same batch under the two code hashes, one 300 output. The first-input rule
+    // does not count, so it refuses the second cell whatever it is called.
+    for build in [Vulnerable, Fixed] {
+        let mut ctx = Context::default();
+        let code = ctx.deploy_cell(load(build, "payout-lock"));
+        let recipient = wallet(&mut ctx, "recipient");
+        let holder = wallet(&mut ctx, "holder");
+        let mut args = [0u8; 72];
+        args[0] = 1;
+        args[32..64].copy_from_slice(recipient.calc_script_hash().as_slice());
+        args[64..72].copy_from_slice(&(300 * CKB).to_le_bytes());
+        let one = ctx.build_script(&code, Bytes::from(args.to_vec())).expect("lock");
+        let other = by_data(&mut ctx, &code, Bytes::from(args.to_vec()));
+        let tx = |ctx: &mut Context, locks: &[&Script]| {
+            let mut b = TransactionBuilder::default();
+            for l in locks {
+                b = b.input(plain_cell(ctx, l, CAP));
+            }
+            b.output(plain_output(&recipient, 300 * CKB))
+                .output_data(Bytes::new().pack())
+                .output(plain_output(&holder, 100 * CKB))
+                .output_data(Bytes::new().pack())
+                .build()
+        };
+        let both = tx(&mut ctx, &[&one, &other]);
+        let alone = tx(&mut ctx, &[&other]);
+        if build == Fixed {
+            refused(&verify(&mut ctx, both), 4, "01' fixed: one output releases a batch under two code hashes");
+        } else {
+            passed(&verify(&mut ctx, both), "01' vulnerable: one output releases a batch under two code hashes");
+        }
+        passed(&verify(&mut ctx, alone), "01' control: the cell named by data hash, alone");
+    }
+}
+
+#[test]
+fn list_lock_one_code_two_code_hashes() {
+    // A pin: two pools of one list under the two code hashes, and one payment to Alice. Each
+    // pool wants output 0 for itself, so position refuses what a count would have missed.
+    for build in [Vulnerable, Fixed] {
+        let mut ctx = Context::default();
+        let code = ctx.deploy_cell(load(build, "list-lock"));
+        let alice = wallet(&mut ctx, "alice");
+        let bob = wallet(&mut ctx, "bob");
+        let mallory = wallet(&mut ctx, "mallory");
+        let (first, second) = (list_leaf(0, &alice, 100 * CKB), list_leaf(1, &bob, 200 * CKB));
+        let root = list_hash(b"pitfall-18-pair", &[&first, &second]);
+        let one = ctx.build_script(&code, Bytes::from(root.to_vec())).expect("lock");
+        let other = by_data(&mut ctx, &code, Bytes::from(root.to_vec()));
+        let mut claim = alice.calc_script_hash().as_bytes().to_vec();
+        claim.extend_from_slice(&(100 * CKB).to_le_bytes());
+        claim.push(0);
+        claim.extend_from_slice(&second);
+        let witness = WitnessArgs::new_builder().lock(bytes_opt(&claim)).build().as_bytes();
+        let index = |i: u64| Bytes::from(i.to_le_bytes().to_vec());
+        let pool = |ctx: &mut Context, lock: &Script| {
+            let op = ctx.create_cell(plain_output(lock, CAP), index(0));
+            CellInput::new_builder().previous_output(op).build()
+        };
+        let both = TransactionBuilder::default()
+            .input(pool(&mut ctx, &one))
+            .input(pool(&mut ctx, &other))
+            .output(plain_output(&one, CAP - 100 * CKB))
+            .output_data(index(1).pack())
+            .output(plain_output(&alice, 100 * CKB))
+            .output_data(Bytes::new().pack())
+            .output(plain_output(&other, CAP - 100 * CKB))
+            .output_data(index(1).pack())
+            .output(plain_output(&mallory, 100 * CKB))
+            .output_data(Bytes::new().pack())
+            .witness(witness.pack())
+            .witness(witness.pack())
+            .build();
+        refused(&verify(&mut ctx, both), 4, "18: two pools under two code hashes, Alice paid once");
+        let alone = TransactionBuilder::default()
+            .input(pool(&mut ctx, &other))
+            .output(plain_output(&other, CAP - 100 * CKB))
+            .output_data(index(1).pack())
+            .output(plain_output(&alice, 100 * CKB))
+            .output_data(Bytes::new().pack())
+            .witness(witness.pack())
+            .build();
+        passed(&verify(&mut ctx, alone), "18 control: the pool named by data hash, alone");
+    }
+}
+
+#[test]
+fn receipt_vault_one_code_two_code_hashes() {
+    // A pin: two vaults of one issuer under the two code hashes, and one receipt for 900 CKB.
+    // Each vault wants output 0 for itself.
+    for build in [Vulnerable, Fixed] {
+        let mut ctx = Context::default();
+        let code = ctx.deploy_cell(load(build, "receipt-vault"));
+        let issuer = wallet(&mut ctx, "receipt-issuer");
+        let alice = wallet(&mut ctx, "alice");
+        let issuer_hash = issuer.calc_script_hash();
+        let one = ctx.build_script(&code, issuer_hash.as_bytes()).expect("lock");
+        let other = by_data(&mut ctx, &code, issuer_hash.as_bytes());
+        let mut data = issuer_hash.as_bytes().to_vec();
+        data.extend_from_slice(&(900 * CKB).to_le_bytes());
+        let receipt = |ctx: &mut Context| {
+            let op = ctx.create_cell(
+                CellOutput::new_builder().capacity((100 * CKB).pack()).lock(alice.clone()).type_(Some(issuer.clone()).pack()).build(),
+                Bytes::from(data.clone()),
+            );
+            CellInput::new_builder().previous_output(op).build()
+        };
+        let both = TransactionBuilder::default()
+            .input(plain_cell(&mut ctx, &one, CAP))
+            .input(plain_cell(&mut ctx, &other, CAP))
+            .input(receipt(&mut ctx))
+            .output(plain_output(&one, 100 * CKB))
+            .output_data(Bytes::new().pack())
+            .output(plain_output(&other, 100 * CKB))
+            .output_data(Bytes::new().pack())
+            .output(plain_output(&alice, 1_900 * CKB))
+            .output_data(Bytes::new().pack())
+            .build();
+        refused(&verify(&mut ctx, both), 4, "22: one receipt opens two vaults under two code hashes");
+        let alone = TransactionBuilder::default()
+            .input(plain_cell(&mut ctx, &other, CAP))
+            .input(receipt(&mut ctx))
+            .output(plain_output(&other, 100 * CKB))
+            .output_data(Bytes::new().pack())
+            .output(plain_output(&alice, CAP))
+            .output_data(Bytes::new().pack())
+            .build();
+        passed(&verify(&mut ctx, alone), "22 control: the vault named by data hash, alone");
+    }
+}
+
+#[test]
+fn frozen_type_one_code_two_code_hashes() {
+    // A pin: two records of 64 bytes under the two code hashes, moved together. Each group
+    // compares its own record, so a change in the second is refused as a change.
+    for build in [Vulnerable, Fixed] {
+        for change in [false, true] {
+            let mut ctx = Context::default();
+            let code = ctx.deploy_cell(load(build, "frozen-type"));
+            let alice = wallet(&mut ctx, "alice");
+            let one = ctx.build_script(&code, Bytes::new()).expect("type");
+            let other = by_data(&mut ctx, &code, Bytes::new());
+            let record: Vec<u8> = (0..64).collect();
+            let mut b = TransactionBuilder::default();
+            for (t, changed) in [(one, false), (other, change)] {
+                let cell = CellOutput::new_builder().capacity(CAP.pack()).lock(alice.clone()).type_(Some(t).pack()).build();
+                let op = ctx.create_cell(cell.clone(), Bytes::from(record.clone()));
+                let mut after = record.clone();
+                if changed {
+                    after[63] ^= 1;
+                }
+                b = b.input(CellInput::new_builder().previous_output(op).build()).output(cell).output_data(Bytes::from(after).pack());
+            }
+            let res = verify(&mut ctx, b.build());
+            if change {
+                refused(&res, 2, "23: the record under the other code hash is changed");
+            } else {
+                passed(&res, "23 control: two records under two code hashes, unchanged");
+            }
+        }
+    }
+}
+
+#[test]
+fn owned_type_one_code_two_code_hashes() {
+    // A pin: two cells of Alice under the two code hashes, both bumped by a stranger. Each
+    // group judges its own cell, so the second cannot shrink behind the first.
+    for shrink in [false, true] {
+        let mut ctx = Context::default();
+        let code = ctx.deploy_cell(load(Fixed, "owned-type"));
+        let cell_lock = wallet(&mut ctx, "the-cell-lock");
+        let alice = wallet(&mut ctx, "alice");
+        let mallory = wallet(&mut ctx, "mallory");
+        let one = ctx.build_script(&code, Bytes::new()).expect("type");
+        let other = by_data(&mut ctx, &code, Bytes::new());
+        let mut b = TransactionBuilder::default();
+        let mut kept = 0;
+        for (t, cap_out) in [(one, 200 * CKB), (other, if shrink { 100 * CKB } else { 200 * CKB })] {
+            let op = ctx.create_cell(
+                CellOutput::new_builder().capacity((200 * CKB).pack()).lock(cell_lock.clone()).type_(Some(t.clone()).pack()).build(),
+                owned_data(owner_prefix(&alice), 1),
+            );
+            b = b
+                .input(CellInput::new_builder().previous_output(op).build())
+                .output(CellOutput::new_builder().capacity(cap_out.pack()).lock(cell_lock.clone()).type_(Some(t).pack()).build())
+                .output_data(owned_data(owner_prefix(&alice), 2).pack());
+            kept += 200 * CKB - cap_out;
+        }
+        if kept > 0 {
+            b = b.output(plain_output(&mallory, kept)).output_data(Bytes::new().pack());
+        }
+        let tx = b.witness(WitnessArgs::new_builder().input_type(bytes_opt(b"bump")).build().as_bytes().pack()).build();
+        let res = verify(&mut ctx, tx);
+        if shrink {
+            refused(&res, 5, "07: the cell under the other code hash shrinks");
+        } else {
+            passed(&res, "07 control: two cells under two code hashes, bumped");
+        }
+    }
+}
+
+#[test]
+fn delegate_vault_one_code_two_code_hashes() {
+    // A pin: a vault named by type hash is topped up, and a plain cell under the vault lock of
+    // the same id, named by data hash, is spent beside it. That lock looks for a vault type
+    // under its own code hash, finds none, and stays shut. The fixed build refuses sooner:
+    // the cell is not a vault.
+    for build in [Vulnerable, Fixed] {
+        let mut ctx = Context::default();
+        let code = ctx.deploy_cell(load(build, "delegate-vault"));
+        let role = |r: u8| {
+            let mut a = vec![r];
+            a.extend_from_slice(&[7u8; 32]);
+            Bytes::from(a)
+        };
+        let vault_type = ctx.build_script(&code, role(0)).expect("vault type");
+        let vault_lock = ctx.build_script(&code, role(1)).expect("vault lock");
+        let other_lock = by_data(&mut ctx, &code, role(1));
+        let stranger = wallet(&mut ctx, "stranger");
+        let vault = |capacity: u64| CellOutput::new_builder().capacity(capacity.pack()).lock(vault_lock.clone()).type_(Some(vault_type.clone()).pack()).build();
+        let vault_in = ctx.create_cell(vault(CAP), Bytes::new());
+        let tx = TransactionBuilder::default()
+            .input(CellInput::new_builder().previous_output(vault_in).build())
+            .input(plain_cell(&mut ctx, &stranger, CAP))
+            .input(plain_cell(&mut ctx, &other_lock, 500 * CKB))
+            .output(vault(CAP + CKB))
+            .output_data(Bytes::new().pack())
+            .output(plain_output(&stranger, CAP + 200 * CKB))
+            .output_data(Bytes::new().pack())
+            .build();
+        let code = if build == Fixed { 7 } else { 4 };
+        refused(&verify(&mut ctx, tx), code, "15: a plain cell under the vault lock's other code hash");
+    }
+}

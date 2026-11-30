@@ -3,7 +3,9 @@
 //! The toy has no signature check. A keyed hash stands in for one: the witness lock field
 //! must be CKB's blake2b of `key · message`. The key sits in the args for all to read, so
 //! this is not a lock to hold anything with; what it shows is what the message covers, and
-//! that is the same question for a real signature. One cell of this lock per transaction.
+//! that is the same question for a real signature. One cell of this lock per transaction,
+//! and that cell is the transaction's first input: two authorizations of the same outputs,
+//! each for its own cell, would otherwise be put in one transaction that pays once.
 //!
 //! **21, a signed message that works twice.** As first written the message is the
 //! transaction's outputs, each one whole with its data: it says where the money goes and not
@@ -17,7 +19,9 @@ use blake2b_ref::Blake2bBuilder;
 use ckb_std::{
     ckb_constants::Source,
     ckb_types::prelude::Entity,
-    high_level::{load_cell, load_cell_capacity, load_cell_data, load_script, load_witness_args, QueryIter},
+    high_level::{
+        load_cell, load_cell_capacity, load_cell_data, load_input, load_script, load_witness_args, QueryIter,
+    },
 };
 
 ckb_std::entry!(program_entry);
@@ -31,6 +35,8 @@ enum Err {
     Unauthorized = 3,
     /// More than one cell of this lock in the transaction.
     Arity = 4,
+    /// The cell is not the transaction's first input.
+    NotLeading = 5,
 }
 
 pub fn program_entry() -> i8 {
@@ -47,6 +53,13 @@ fn run() -> Result<(), Err> {
     }
     if load_cell_capacity(1, Source::GroupInput).is_ok() {
         return Err(Err::Arity);
+    }
+    // Only one cell can be first, so no other cell of this code is spent beside it, whatever
+    // its key and whichever hash names the code. Both builds: it is entry 01, not the pitfall
+    // this toy shows.
+    let cell = load_input(0, Source::GroupInput).map_err(|_| Err::Encoding)?;
+    if cell.as_slice() != load_input(0, Source::Input).map_err(|_| Err::Encoding)?.as_slice() {
+        return Err(Err::NotLeading);
     }
     let given = load_witness_args(0, Source::GroupInput)
         .map_err(|_| Err::Unauthorized)?
@@ -80,7 +93,7 @@ fn name_the_cell(_h: &mut blake2b_ref::Blake2b) -> Result<(), Err> {
 /// The fix: the out point of the cell, which no other cell shares.
 #[cfg(feature = "fixed")]
 fn name_the_cell(h: &mut blake2b_ref::Blake2b) -> Result<(), Err> {
-    let input = ckb_std::high_level::load_input(0, Source::GroupInput).map_err(|_| Err::Encoding)?;
+    let input = load_input(0, Source::GroupInput).map_err(|_| Err::Encoding)?;
     h.update(input.previous_output().as_slice());
     Ok(())
 }

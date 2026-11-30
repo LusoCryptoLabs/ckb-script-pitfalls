@@ -74,6 +74,12 @@ The toy does not verify a signature. A keyed hash stands in for one, with the ke
 lock's args, so the lock protects nothing by itself. What the message covers is the
 subject, and it is the same question whatever checks the message.
 
+Outside the class, on both builds: the cell must be the transaction's first input. Two
+authorizations of the same payment of 1,000 CKB to Bob, each for its own cell, put in one
+transaction that pays Bob once, are refused (5), for two keys and for one key whose two
+cells name the lock's code by its type hash and by its data hash (entry 01). Test
+`keyed_lock_two_authorizations_one_payment`.
+
 ## Runnable
 
 `code/contracts/keyed-lock`, test `p21_a_signed_message_that_works_twice`.

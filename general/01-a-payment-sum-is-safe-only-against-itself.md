@@ -37,6 +37,14 @@ Three shapes, each found separately, each the same mistake:
 The same shape reappears one level up whenever two **deployments** of one type script
 (different args, so two script groups) share a fee lock: two actions, one fee.
 
+And one level down, inside one deployment. A code cell that has a type script is named by
+the hash of its data or by the hash of that type script. The two are different code hashes,
+so the same code with the same args is two script hashes and two groups, and a script that
+finds "its other instances" by code hash and hash type misses those that name the code the
+other way. Reproduced in the VM on three of the corrected toys here: accepted, one payment
+answering both. Compare the data hash of the code cell instead (a script that names its
+code by type is resolved through the cell deps), or reserve an input, which counts nothing.
+
 ## The strictest form: "exactly one" does not help
 
 A check does not have to sum. A payout lock that requires **exactly one** output paying a
@@ -103,7 +111,9 @@ to the same lock in one transaction each read the whole sum and each are satisfi
 `p01_each_treasury_is_owed_its_own_fees` and `p13_the_fee_rule_as_a_property` in
 `code/tests/tests/pitfalls.rs`. The exactly-one form and the leading-input fix:
 `code/contracts/payout-lock`, tests `p01_one_output_answers_two_batches` and
-`p01_two_cells_in_one_batch_are_one_group` in the same file. The per-treasury sum and the
+`p01_two_cells_in_one_batch_are_one_group` in the same file. One code under its two code
+hashes: `fee_type_one_code_two_code_hashes` and the tests beside it, one per toy that
+counts or groups. The per-treasury sum and the
 one-cell group were reported in
 [#8](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/issues/8).
 
