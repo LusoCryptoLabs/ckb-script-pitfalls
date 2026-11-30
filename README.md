@@ -58,6 +58,7 @@ to its real test.
 | [17](general/17-an-epoch-since-fraction-compares-unnormalized.md) | An epoch `since` fraction compares unnormalized | A length-zero fraction, epoch + 0/0, compares equal to a real boundary of epoch + i/l and opens the lock early |
 | [18](general/18-a-verifiers-answer-is-not-read.md) | A verifier's answer is not read | A proof check returns `Ok(false)` for a well formed proof that is false, and the script only propagates the error |
 | [19](general/19-a-payee-read-from-a-witness-nobody-signs.md) | A payee read from a witness nobody signs | A term taken from a witness field no signature covers is chosen by whoever builds the transaction |
+| [20](general/20-a-relative-since-read-from-another-input.md) | A relative `since` read from another input | A relative `since` proves the age of its own input; read from any input or the first, an old cell opens a new one |
 
 ## Run them
 

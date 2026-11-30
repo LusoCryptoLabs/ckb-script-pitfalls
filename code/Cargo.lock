@@ -70,6 +70,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cooldown-lock"
+version = "0.1.0"
+dependencies = [
+ "ckb-std",
+]
+
+[[package]]
 name = "delegate-vault"
 version = "0.1.0"
 dependencies = [

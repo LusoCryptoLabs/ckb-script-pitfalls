@@ -1,0 +1,12 @@
+[package]
+name = "cooldown-lock"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Toy lock for pitfall 20: a cell that opens once it has been on chain for a number of blocks"
+
+[features]
+fixed = []
+
+[dependencies]
+ckb-std = "0.15"

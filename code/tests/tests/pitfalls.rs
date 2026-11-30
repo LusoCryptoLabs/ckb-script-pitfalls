@@ -953,3 +953,51 @@ fn p19_a_payee_read_from_a_witness_nobody_signs() {
         refused(&order_tx(build, "alice", "mallory"), 3, "19 control: Alice named, Mallory paid");
     }
 }
+
+// --- 20: cooldown-lock ------------------------------------------------------------
+
+/// A relative `since` of `blocks` blocks.
+fn blocks_old(blocks: u64) -> u64 {
+    ckb_std::since::Since::from_block_number(blocks, false).expect("since").as_u64()
+}
+
+/// A cell under `cooldown-lock` with a delay of 100 blocks, spent with `since` on its own
+/// input. With `beside`, a plain cell of Mallory's is spent in the same transaction with
+/// that `since`.
+fn cooldown_tx(build: Build, since: u64, beside: Option<u64>) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "cooldown-lock"));
+    let lock = ctx.build_script(&code, Bytes::from(100u64.to_le_bytes().to_vec())).expect("lock");
+    let mallory = wallet(&mut ctx, "mallory");
+    let cell = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(lock).build(), Bytes::new());
+    let mut b = TransactionBuilder::default().input(CellInput::new_builder().since(since.pack()).previous_output(cell).build());
+    let mut total = CAP;
+    if let Some(other) = beside {
+        let old = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(mallory.clone()).build(), Bytes::new());
+        b = b.input(CellInput::new_builder().since(other.pack()).previous_output(old).build());
+        total += CAP;
+    }
+    let tx = b
+        .output(CellOutput::new_builder().capacity(total.pack()).lock(mallory).build())
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p20_a_relative_since_read_from_another_input() {
+    // The cooldown cell carries no since at all. Mallory's own cell, 100 blocks old, is
+    // spent beside it and carries the since the lock looks for.
+    let attack = |b| cooldown_tx(b, 0, Some(blocks_old(100)));
+    passed(&attack(Vulnerable), "20 vulnerable: another input's since opens the cell");
+    refused(&attack(Fixed), 3, "20 fixed: the cell's own input carries no since");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the cell's own since at the delay passes, alone or beside another
+        // input; one block short is refused, and so is no since at all.
+        passed(&cooldown_tx(build, blocks_old(100), None), "20 control: the cell's own since");
+        passed(&cooldown_tx(build, blocks_old(100), Some(0)), "20 control: the cell's own since, beside a plain input");
+        refused(&cooldown_tx(build, blocks_old(99), None), 3, "20 control: one block short");
+        refused(&cooldown_tx(build, 0, None), 3, "20 control: no since");
+        refused(&cooldown_tx(build, 0, Some(blocks_old(99))), 3, "20 control: another input, one block short");
+    }
+}
