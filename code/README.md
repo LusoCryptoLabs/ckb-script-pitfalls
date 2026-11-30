@@ -49,7 +49,7 @@ make test
 ```
 
 The first run builds every toy twice before any test runs. On a clean CI runner the whole
-job takes about a minute and a half; after that the 28 tests run in well under a second. To
+job takes about a minute and a half; after that the tests run in well under a second. To
 see the results without building anything, open the latest
 [`make test` run](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/actions/workflows/test.yml)
 on `main`.
