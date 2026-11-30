@@ -1055,3 +1055,62 @@ fn p21_a_signed_message_that_works_twice() {
         refused(&keyed_tx(build, 0, 0, "mallory"), 3, "21 control: the witness with another payee");
     }
 }
+
+// --- 22: receipt-vault ------------------------------------------------------------
+
+/// What is spent beside the vault.
+#[derive(Clone, Copy)]
+enum Beside {
+    /// A receipt for 900 CKB that carries the issuer's type, held by Alice.
+    Issued,
+    /// A cell Mallory made with the same forty bytes of data and no type.
+    Imitated,
+    /// A plain cell of Mallory's, with no data.
+    Plain,
+}
+
+/// A vault of 1,000 CKB and one cell of 100 CKB spent beside it. The vault goes on with
+/// 100 CKB and the holder of the other cell takes 1,000 CKB.
+fn receipt_tx(build: Build, beside: Beside) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "receipt-vault"));
+    // The issuer's type script. In the test it is a script that always succeeds, with args
+    // of its own: the vault only needs its hash, and issuing is not the subject here.
+    let issuer = wallet(&mut ctx, "receipt-issuer");
+    let issuer_hash = issuer.calc_script_hash();
+    let vault_lock = ctx.build_script(&code, issuer_hash.as_bytes()).expect("lock");
+    let vault = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(vault_lock.clone()).build(), Bytes::new());
+
+    let mut receipt = issuer_hash.as_bytes().to_vec();
+    receipt.extend_from_slice(&(900 * CKB).to_le_bytes());
+    let holder = wallet(&mut ctx, if matches!(beside, Beside::Issued) { "alice" } else { "mallory" });
+    let cell = CellOutput::new_builder().capacity((100 * CKB).pack()).lock(holder.clone());
+    let other = match beside {
+        Beside::Issued => ctx.create_cell(cell.type_(Some(issuer).pack()).build(), Bytes::from(receipt)),
+        Beside::Imitated => ctx.create_cell(cell.build(), Bytes::from(receipt)),
+        Beside::Plain => ctx.create_cell(cell.build(), Bytes::new()),
+    };
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(vault).build())
+        .input(CellInput::new_builder().previous_output(other).build())
+        .output(CellOutput::new_builder().capacity((100 * CKB).pack()).lock(vault_lock).build())
+        .output_data(Bytes::new().pack())
+        .output(CellOutput::new_builder().capacity(CAP.pack()).lock(holder).build())
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p22_a_cell_found_by_its_shape() {
+    // Mallory's cell has the data of a receipt for 900 CKB and nothing else of one.
+    let attack = |b| receipt_tx(b, Beside::Imitated);
+    passed(&attack(Vulnerable), "22 vulnerable: forty bytes of data redeem 900 CKB");
+    refused(&attack(Fixed), 3, "22 fixed: a cell without the issuer's type is no receipt");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the issued receipt is redeemed on both builds, and a cell with no
+        // data opens nothing on either, so the vulnerable build does ask for a receipt.
+        passed(&receipt_tx(build, Beside::Issued), "22 control: the issued receipt");
+        refused(&receipt_tx(build, Beside::Plain), 3, "22 control: no receipt at all");
+    }
+}

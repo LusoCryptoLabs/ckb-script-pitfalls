@@ -21,6 +21,7 @@ shape accepted by both.
 | `order-type` | 19 | an offer under a lock that opens for anyone, filled by paying its owner the price |
 | `cooldown-lock` | 20 | a lock that opens for anyone once the cell has been on chain for a number of blocks |
 | `keyed-lock` | 21 | a lock opened by a keyed hash over a message, standing in for a signature |
+| `receipt-vault` | 22 | a vault that pays out against the receipt cells spent beside it |
 
 `tests/bin/xudt` is the mainnet xUDT code cell, byte for byte (out point
 `0xc07844ce21b38e4b071dd0e1ee3b0e27afd8d7532491327f39b786343f558ab7:0`, data hash

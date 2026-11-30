@@ -60,6 +60,7 @@ to its real test.
 | [19](general/19-a-payee-read-from-a-witness-nobody-signs.md) | A payee read from a witness nobody signs | A term taken from a witness field no signature covers is chosen by whoever builds the transaction |
 | [20](general/20-a-relative-since-read-from-another-input.md) | A relative `since` read from another input | A relative `since` proves the age of its own input; read from any input or the first, an old cell opens a new one |
 | [21](general/21-a-signed-message-that-works-twice.md) | A signed message that works twice | A message that names the outputs and not the cell it spends is valid again for the owner's next cell |
+| [22](general/22-a-cell-found-by-its-shape.md) | A cell found by its shape | A receipt recognised by its data layout is a receipt anyone can write; only a type script says who made a cell |
 
 ## Run them
 
