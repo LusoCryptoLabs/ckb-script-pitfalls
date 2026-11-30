@@ -1161,3 +1161,59 @@ fn p23_a_read_cut_short_is_used_anyway() {
     refused(&frozen_tx(Vulnerable, 160, Some(127)), 2, "23 vulnerable: the last byte it read");
     passed(&frozen_tx(Vulnerable, 160, Some(128)), "23 vulnerable: the first byte it did not read");
 }
+
+// --- 24: publish-lock -------------------------------------------------------------
+
+/// Alice's bond of 1,000 CKB for a document of `len` bytes, opened by Alice with a document
+/// in the witness: the one committed to, or with `wrong` one that differs in its last byte.
+fn publish_tx(build: Build, len: usize, wrong: bool) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "publish-lock"));
+    let alice = wallet(&mut ctx, "alice");
+    let document: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+    let mut args = alice.calc_script_hash().as_bytes().to_vec();
+    args.extend_from_slice(&blake2b_256(&document));
+    let lock = ctx.build_script(&code, Bytes::from(args)).expect("lock");
+    let bond = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(lock).build(), Bytes::new());
+    let cash = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(alice.clone()).build(), Bytes::new());
+    let mut shown = document;
+    if wrong {
+        *shown.last_mut().expect("a document") ^= 1;
+    }
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(bond).build())
+        .input(CellInput::new_builder().previous_output(cash).build())
+        .output(CellOutput::new_builder().capacity((2 * CAP).pack()).lock(alice).build())
+        .output_data(Bytes::new().pack())
+        .witness(WitnessArgs::new_builder().lock(bytes_opt(&shown)).build().as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+/// The script ran out of heap: the allocator fails, the panic handler exits with -1.
+fn out_of_heap(res: &Result<u64, String>, what: &str) {
+    let e = res.as_ref().err().unwrap_or_else(|| panic!("{what}: expected a failure, it passed"));
+    assert!(e.contains("error code -1 "), "{what}: wanted exit -1, got {e}");
+}
+
+#[test]
+fn p24_the_largest_honest_input() {
+    const KB: usize = 1024;
+    // The honest transaction with a document of 200 KB, which fits a transaction with room
+    // to spare. As first written the script runs out of heap and Alice cannot open her bond.
+    out_of_heap(&publish_tx(Vulnerable, 200 * KB, false), "24 vulnerable: the honest document of 200 KB");
+    passed(&publish_tx(Fixed, 200 * KB, false), "24 fixed: the same transaction, the witness read in place");
+    // The controls. The same transaction with a document of 64 KB passes on both builds, so
+    // nothing but the size is wrong with the large one. A document that is not the one
+    // committed to is refused by name on both, and at 200 KB on the fixed build.
+    for build in [Vulnerable, Fixed] {
+        passed(&publish_tx(build, 64 * KB, false), "24 control: 64 KB");
+        refused(&publish_tx(build, 64 * KB, true), 4, "24 control: another document of 64 KB");
+    }
+    refused(&publish_tx(Fixed, 200 * KB, true), 4, "24 fixed: another document of 200 KB");
+    // Where each build stops, measured: as first written between 64 KB and 80 KB, and with
+    // the witness read in place between 250 KB and 256 KB. The heap is still the limit.
+    out_of_heap(&publish_tx(Vulnerable, 80 * KB, false), "24 vulnerable: 80 KB");
+    passed(&publish_tx(Fixed, 250 * KB, false), "24 fixed: 250 KB");
+    out_of_heap(&publish_tx(Fixed, 256 * KB, false), "24 fixed: 256 KB");
+}

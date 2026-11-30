@@ -23,11 +23,16 @@ shape accepted by both.
 | `keyed-lock` | 21 | a lock opened by a keyed hash over a message, standing in for a signature |
 | `receipt-vault` | 22 | a vault that pays out against the receipt cells spent beside it |
 | `frozen-type` | 23 | a record cell whose data may be moved and never changed |
+| `publish-lock` | 24 | a bond its owner gets back by showing, in the witness, the document it commits to |
 
 `tests/bin/xudt` is the mainnet xUDT code cell, byte for byte (out point
 `0xc07844ce21b38e4b071dd0e1ee3b0e27afd8d7532491327f39b786343f558ab7:0`, data hash
 `0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95`). Entry 15 needs real
 owner mode, so it runs the real token script; the test checks the hash before using it.
+
+Entry 24 runs the other way round: its subject is an honest transaction that the script as
+first written cannot run, so the test asserts exit -1 on the vulnerable build and a pass on
+the fixed one, with a smaller transaction of the same shape passing on both.
 
 ## Run
 

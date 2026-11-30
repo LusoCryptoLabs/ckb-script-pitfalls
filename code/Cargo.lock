@@ -171,6 +171,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "publish-lock"
+version = "0.1.0"
+dependencies = [
+ "blake2b-ref",
+ "ckb-std",
+]
+
+[[package]]
 name = "receipt-vault"
 version = "0.1.0"
 dependencies = [

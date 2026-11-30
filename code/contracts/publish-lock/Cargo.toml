@@ -1,0 +1,13 @@
+[package]
+name = "publish-lock"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Toy lock for pitfall 24: a bond its owner gets back by publishing the document it commits to"
+
+[features]
+fixed = []
+
+[dependencies]
+ckb-std = "0.15"
+blake2b-ref = "0.3"
