@@ -69,6 +69,12 @@ The toy's wallets are locks that open for anyone, as everywhere in `code/`, so t
 shows the first case above: the filler writes the field. It does not show a field rewritten
 under a real signature.
 
+Outside the class, on both builds: the order must be the transaction's first input, so one
+payment answers one order (entry 01). Two orders of Alice at 300 CKB each, one naming the
+order code by its type hash and one by its data hash, filled with a single payment of 300
+CKB, are refused (5); each alone is filled for 300 CKB. Test
+`order_type_one_payment_answers_one_order`.
+
 ## Runnable
 
 `code/contracts/order-type`, test `p19_a_payee_read_from_a_witness_nobody_signs`.

@@ -1238,3 +1238,110 @@ fn p24_the_largest_honest_input() {
     passed(&publish_tx(Fixed, 250 * KB, false), "24 fixed: 250 KB");
     out_of_heap(&publish_tx(Fixed, 256 * KB, false), "24 fixed: 256 KB");
 }
+
+// --- What the same attacks found in the toys of 18 to 24 ------------------------------
+//
+// The generic attacks above, run over the toys of entries 18 to 24 (2026-11-30), found two
+// holes that are not the pitfall under study. Both are closed in both builds, so their tests
+// run on both: the attack is refused with its own code and the honest transaction passes.
+
+/// Alice redeems her issued receipt for 900 CKB against a vault of 1,000 CKB. With `kept`,
+/// the receipt is also among the outputs, under the same type and with the same data.
+fn receipt_kept_tx(build: Build, kept: bool) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "receipt-vault"));
+    let issuer = wallet(&mut ctx, "receipt-issuer");
+    let issuer_hash = issuer.calc_script_hash();
+    let vault_lock = ctx.build_script(&code, issuer_hash.as_bytes()).expect("lock");
+    let alice = wallet(&mut ctx, "alice");
+    let vault = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(vault_lock.clone()).build(), Bytes::new());
+    let mut data = issuer_hash.as_bytes().to_vec();
+    data.extend_from_slice(&(900 * CKB).to_le_bytes());
+    let receipt = CellOutput::new_builder().capacity((100 * CKB).pack()).lock(alice.clone()).type_(Some(issuer).pack()).build();
+    let spent = ctx.create_cell(receipt.clone(), Bytes::from(data.clone()));
+    let mut b = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(vault).build())
+        .input(CellInput::new_builder().previous_output(spent).build())
+        .output(CellOutput::new_builder().capacity((100 * CKB).pack()).lock(vault_lock).build())
+        .output_data(Bytes::new().pack());
+    let mut to_alice = CAP;
+    if kept {
+        b = b.output(receipt).output_data(Bytes::from(data).pack());
+        to_alice -= 100 * CKB;
+    }
+    let tx = b
+        .output(CellOutput::new_builder().capacity(to_alice.pack()).lock(alice).build())
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn receipt_vault_a_redeemed_receipt_is_gone() {
+    // The issuer's type in these tests lets a receipt go from an input to an output, as any
+    // type that allows a receipt to change hands does. Alice takes her 900 CKB and leaves
+    // with the receipt, to redeem it again. The vault cannot leave that to a script it does
+    // not know: it refuses a transaction with the issuer's type among the outputs.
+    for build in [Vulnerable, Fixed] {
+        refused(&receipt_kept_tx(build, true), 5, "22: a receipt redeemed and kept");
+        passed(&receipt_kept_tx(build, false), "22 control: a receipt redeemed and gone");
+    }
+}
+
+/// Alice's two orders, each a cell of 1,000 CKB for 300 CKB. The first names the order code
+/// by its type hash and the second by its data hash, as a code cell with a type script can be
+/// named either way. Mallory fills those chosen and pays Alice `paid` CKB in one output.
+fn two_orders_tx(build: Build, first: bool, second: bool, paid: u64) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "order-type"));
+    let by_type = ctx.build_script(&code, Bytes::new()).expect("type");
+    let by_data = ctx
+        .build_script_with_hash_type(&code, ckb_testtool::ckb_types::core::ScriptHashType::Data1, Bytes::new())
+        .expect("type");
+    assert_ne!(by_type.code_hash().as_slice(), by_data.code_hash().as_slice(), "one code, two code hashes");
+    let open = wallet(&mut ctx, "opens-for-anyone");
+    let alice = wallet(&mut ctx, "alice");
+    let mallory = wallet(&mut ctx, "mallory");
+    let mut data = alice.calc_script_hash().as_bytes().to_vec();
+    data.extend_from_slice(&(300 * CKB).to_le_bytes());
+    // The vulnerable build reads the payee from the witness of each order's input.
+    let names_alice = WitnessArgs::new_builder().input_type(bytes_opt(alice.calc_script_hash().as_slice())).build().as_bytes();
+    let mut b = TransactionBuilder::default();
+    let mut total = CAP;
+    for (wanted, order_type) in [(first, by_type), (second, by_data)] {
+        if wanted {
+            let order = ctx.create_cell(
+                CellOutput::new_builder().capacity(CAP.pack()).lock(open.clone()).type_(Some(order_type).pack()).build(),
+                Bytes::from(data.clone()),
+            );
+            b = b.input(CellInput::new_builder().previous_output(order).build()).witness(names_alice.pack());
+            total += CAP;
+        }
+    }
+    let cash = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(mallory.clone()).build(), Bytes::new());
+    let tx = b
+        .input(CellInput::new_builder().previous_output(cash).build())
+        .output(CellOutput::new_builder().capacity((paid * CKB).pack()).lock(alice).build())
+        .output_data(Bytes::new().pack())
+        .output(CellOutput::new_builder().capacity((total - paid * CKB).pack()).lock(mallory).build())
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn order_type_one_payment_answers_one_order() {
+    // Entry 01 inside the toy of 19. The toy counted the inputs carrying its code hash and
+    // allowed one. The same code under its other hash is another code hash, so the count saw
+    // one order where there were two, and one payment of 300 CKB filled both. The order must
+    // now be the transaction's first input, which only one cell can be.
+    for build in [Vulnerable, Fixed] {
+        refused(&two_orders_tx(build, true, true, 300), 5, "19: one payment of 300 fills two orders");
+        // The controls: each order alone is filled for its 300 CKB, so both ways of naming
+        // the code run here and the refusal is the rule's. The trade is the one entry 01
+        // names: two orders paid in full no longer share a transaction either.
+        passed(&two_orders_tx(build, true, false, 300), "19 control: the order by type hash, alone");
+        passed(&two_orders_tx(build, false, true, 300), "19 control: the order by data hash, alone");
+        refused(&two_orders_tx(build, true, true, 600), 5, "19: two orders paid in full, one transaction");
+    }
+}
