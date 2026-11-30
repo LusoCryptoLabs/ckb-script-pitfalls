@@ -16,6 +16,7 @@ somebody else completes, a message a wallet can show to its user.
 // "pay these outputs"
 for (output, data) in outputs {
     message.update(output.as_slice());
+    message.update(&(data.len() as u64).to_le_bytes());
     message.update(data);
 }
 ```
