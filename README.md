@@ -19,6 +19,9 @@ sees the whole transaction and nothing outside it, every instance in a transacti
 reads the same outputs, capacity is money, and a lock that always succeeds is a
 legitimate design. Solidity habits do not cover these.
 
+Launching soon? [Before mainnet](BEFORE-MAINNET.md) is a one page sheet of twenty questions
+to answer in writing first, each linked to its entry here.
+
 ## The rule that makes a review worth something
 
 **Reproduce the hole against the script as it stands before you touch it.** Write the
