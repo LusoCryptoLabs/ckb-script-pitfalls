@@ -6,8 +6,8 @@ skip.
 ## The pattern
 
 A relative `since` on an input is a promise consensus keeps for that input: the transaction
-is not accepted until the cell that input spends is that old. It is the only way a script
-learns the age of a cell, and it speaks for one cell.
+is not accepted until the cell that input spends is that old. It is the usual way a lock
+learns the age of its own cell, and it speaks for one cell.
 
 A lock that wants "this cell has been on chain for N blocks" must therefore read the
 `since` of its own input. Two shapes read another:

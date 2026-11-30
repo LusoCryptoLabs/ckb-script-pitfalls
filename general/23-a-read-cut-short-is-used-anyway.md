@@ -7,8 +7,8 @@ is not checked.
 
 The loading syscalls (cell data, a witness, a script, a cell field) take a buffer and an
 offset. When the data from that offset does not fit the buffer, the syscall copies what
-fits and reports the full length. `ckb-std` returns that as an error that carries the
-length:
+fits and reports how many bytes there are from that offset. `ckb-std` returns that as an
+error that carries the length:
 
 ```rust
 match syscalls::load_cell_data(&mut buf, 0, index, source) {
@@ -71,6 +71,9 @@ same record with its first byte or its last byte changed is refused (2, changed)
 vulnerable build the long record with byte 100 or byte 127 changed is refused (2) and with
 byte 128 changed is accepted: the compare works over what was read, and the line between
 checked and unchecked is the end of the buffer.
+
+On creation: a record of 160 bytes is created as first written and refused with the fix
+(3); a record of 128 bytes is created on both builds.
 
 ## Runnable
 

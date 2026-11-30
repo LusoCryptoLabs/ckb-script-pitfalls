@@ -5,6 +5,9 @@
 //! holder redeems it by spending it beside the vault: the vault may then shrink by the amounts
 //! of the receipts among the inputs, and output 0 is the vault going on, plain, with at least
 //! the rest. The receipt's own lock decides who may spend it, so the vault names no payee.
+//! A redeemed receipt is gone: no output of the transaction carries the issuer's type. The
+//! vault cannot know whether that type lets a receipt move from an input to an output, and a
+//! receipt that did would be redeemed again and again.
 //!
 //! **22, a cell found by its shape.** As first written the vault takes for a receipt any input
 //! whose data has the layout and begins with its issuer. Data is written by whoever creates a
@@ -19,7 +22,8 @@ use ckb_std::{
     ckb_constants::Source,
     error::SysError,
     high_level::{
-        load_cell_capacity, load_cell_data, load_cell_lock_hash, load_cell_type, load_script, load_script_hash,
+        load_cell_capacity, load_cell_data, load_cell_lock_hash, load_cell_type, load_cell_type_hash, load_script,
+        load_script_hash,
     },
 };
 
@@ -34,6 +38,8 @@ enum Err {
     NoReceipt = 3,
     /// Output 0 is not the vault going on with at least what the receipts leave.
     Vault = 4,
+    /// An output carries the issuer's type: a receipt goes on after it was redeemed.
+    Kept = 5,
 }
 
 pub fn program_entry() -> i8 {
@@ -72,6 +78,17 @@ fn run() -> Result<(), Err> {
         return Err(Err::NoReceipt);
     }
 
+    // No receipt among the outputs. Both builds: it is not the pitfall this toy shows.
+    let mut k = 0;
+    loop {
+        match load_cell_type_hash(k, Source::Output) {
+            Ok(Some(h)) if h[..] == issuer[..] => return Err(Err::Kept),
+            Ok(_) => k += 1,
+            Err(SysError::IndexOutOfBound) => break,
+            Err(_) => return Err(Err::Encoding),
+        }
+    }
+
     let left = held.checked_sub(redeemed).ok_or(Err::Vault)?;
     if load_cell_lock_hash(0, Source::Output).map_err(|_| Err::Vault)? != load_script_hash().map_err(|_| Err::Encoding)?
         || load_cell_type(0, Source::Output).map_err(|_| Err::Vault)?.is_some()
@@ -92,6 +109,6 @@ fn issued(_i: usize, _issuer: &[u8]) -> Result<bool, Err> {
 /// The fix: the cell carries the issuer's type script.
 #[cfg(feature = "fixed")]
 fn issued(i: usize, issuer: &[u8]) -> Result<bool, Err> {
-    let type_hash = ckb_std::high_level::load_cell_type_hash(i, Source::Input).map_err(|_| Err::Encoding)?;
+    let type_hash = load_cell_type_hash(i, Source::Input).map_err(|_| Err::Encoding)?;
     Ok(type_hash.map(|h| h[..] == *issuer).unwrap_or(false))
 }

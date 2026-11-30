@@ -43,6 +43,11 @@ and that type script lets a receipt be created only by the rule that makes it a 
 deposit made in the same transaction, the issuer's authorization). Then the data can be
 trusted, because the type checked it when the cell was made.
 
+A receipt that pays out must also be gone afterwards. The vault cannot know whether the
+issuer's type lets a receipt go from an input to an output, as a type that lets receipts
+change hands does, and a receipt that did would be redeemed again. So the toy's vault, in
+both builds, refuses a transaction with the issuer's type among its outputs.
+
 For an application: filter by the type script, then validate every field anyway, and treat
 a cell that fails as not there.
 
@@ -61,6 +66,10 @@ receipt).
 Controls on both builds: a receipt that carries the issuer's type is redeemed for the same
 900 CKB, and a cell with no data opens nothing (3), so the vulnerable build does ask for a
 receipt and takes the imitation for one.
+
+Outside the class, on both builds: an issued receipt redeemed and left among the outputs,
+under the same type and with the same data, is refused (5), and the same redemption without
+it passes. Test `receipt_vault_a_redeemed_receipt_is_gone`.
 
 In the test the issuer's type is a script that always succeeds, with args of its own. The
 vault needs only its hash; how receipts are issued is outside the toy.

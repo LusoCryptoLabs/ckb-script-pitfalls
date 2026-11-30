@@ -1,7 +1,8 @@
 //! `order-type`: an offer anyone may fill. The cell sits under a lock that opens for anyone
 //! and carries `data = owner lock hash (32) · price (8, little-endian shannons)`. Filling it
 //! consumes the cell and pays its owner the price in plain cells; what the cell holds is what
-//! the filler buys.
+//! the filler buys. The order is the transaction's first input, so two orders never share a
+//! transaction and one payment answers one order (entry 01).
 //!
 //! **19, a payee read from a witness nobody signs.** As first written the owner to pay is
 //! read from the witness of the order's input (the `input_type` field), where the filling
@@ -16,7 +17,7 @@ use ckb_std::{
     ckb_constants::Source,
     ckb_types::prelude::*,
     error::SysError,
-    high_level::{load_cell_capacity, load_cell_data, load_cell_lock_hash, load_cell_type, load_script},
+    high_level::{load_cell_capacity, load_cell_data, load_cell_lock_hash, load_cell_type, load_input},
     syscalls,
 };
 
@@ -31,8 +32,9 @@ enum Err {
     Unpaid = 3,
     /// An order is filled whole: one order in, none out.
     Arity = 4,
-    /// One order per transaction, so that one payment answers one order (entry 01).
-    OnePerTx = 5,
+    /// The order is not the transaction's first input. One order per transaction, so that
+    /// one payment answers one order (entry 01).
+    NotLeading = 5,
 }
 
 pub fn program_entry() -> i8 {
@@ -55,7 +57,7 @@ fn run() -> Result<(), Err> {
     if data.len() != 40 {
         return Err(Err::BadData);
     }
-    one_per_tx()?;
+    leading_input()?;
     let price = u64::from_le_bytes(data[32..40].try_into().map_err(|_| Err::BadData)?);
     let owner = payee(&data)?;
 
@@ -81,27 +83,15 @@ fn run() -> Result<(), Err> {
     Ok(())
 }
 
-/// One cell of this code among the inputs, whatever its args. Both builds: it is entry 01,
-/// not the pitfall this toy shows.
-fn one_per_tx() -> Result<(), Err> {
-    let me = load_script().map_err(|_| Err::Encoding)?;
-    let (mut n, mut i) = (0, 0);
-    loop {
-        match load_cell_type(i, Source::Input) {
-            Ok(Some(t))
-                if t.code_hash().as_slice() == me.code_hash().as_slice()
-                    && t.hash_type().as_slice() == me.hash_type().as_slice() =>
-            {
-                n += 1
-            }
-            Ok(_) => {}
-            Err(SysError::IndexOutOfBound) => break,
-            Err(_) => return Err(Err::Encoding),
-        }
-        i += 1;
-    }
-    if n > 1 {
-        return Err(Err::OnePerTx);
+/// The order is the transaction's first input. Only one cell can be first, so no second
+/// order is filled beside it, whatever its args and whether it names this code by its data
+/// hash or by its type hash: counting the inputs that carry "this code" sees one of the two.
+/// Both builds: it is entry 01, not the pitfall this toy shows.
+fn leading_input() -> Result<(), Err> {
+    let order = load_input(0, Source::GroupInput).map_err(|_| Err::Encoding)?;
+    let first = load_input(0, Source::Input).map_err(|_| Err::Encoding)?;
+    if order.as_slice() != first.as_slice() {
+        return Err(Err::NotLeading);
     }
     Ok(())
 }

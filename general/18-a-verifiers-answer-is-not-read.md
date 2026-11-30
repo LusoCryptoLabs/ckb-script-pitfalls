@@ -29,11 +29,11 @@ green with the right kind of failure for the wrong reason.
 
 ## The transaction
 
-A pool pays a list of claims, committed to by a Merkle root: each leaf is an owner and an
-amount. A stranger who is not on the list builds a claim naming themselves and any amount
-up to what the pool holds, and attaches a proof copied from somebody else's claim. The
-proof parses, the walk ends at a hash that is not the root, `verify` answers `Ok(false)`,
-and the script pays.
+A pool pays a list of claims, committed to by a Merkle root: each leaf is a place in the
+list, an owner and an amount. A stranger who is not on the list builds a claim naming
+themselves and any amount up to what the pool holds, and attaches a proof copied from
+somebody else's claim. The proof parses, the walk ends at a hash that is not the root,
+`verify` answers `Ok(false)`, and the script pays.
 
 ## The fix
 

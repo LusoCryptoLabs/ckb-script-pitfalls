@@ -59,6 +59,11 @@ written, refused with the fix (2). Controls on both builds: Alice paid back 999 
 Mallory's cell going back to Mallory; Alice's cell alone, paid back; and the same a shannon
 short, refused.
 
+Outside the class, on both builds: two cells of Alice of 1,000 CKB allowing 1 CKB each, one
+naming the lock's code by its type hash and one by its data hash, paid back once with 999
+CKB, are refused (2); paid back 1,998 CKB they pass (entry 01). Test
+`allowance_lock_one_code_two_code_hashes`.
+
 ## Runnable
 
 `code/contracts/allowance-lock`, test `p16_an_allowance_anyone_can_claim`.
