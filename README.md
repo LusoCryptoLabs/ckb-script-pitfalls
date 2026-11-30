@@ -61,6 +61,7 @@ to its real test.
 | [20](general/20-a-relative-since-read-from-another-input.md) | A relative `since` read from another input | A relative `since` proves the age of its own input; read from any input or the first, an old cell opens a new one |
 | [21](general/21-a-signed-message-that-works-twice.md) | A signed message that works twice | A message that names the outputs and not the cell it spends is valid again for the owner's next cell |
 | [22](general/22-a-cell-found-by-its-shape.md) | A cell found by its shape | A receipt recognised by its data layout is a receipt anyone can write; only a type script says who made a cell |
+| [23](general/23-a-read-cut-short-is-used-anyway.md) | A read cut short is used anyway | A load into a buffer too small returns `LengthNotEnough` with the buffer filled; taken as success, the rest is never checked |
 
 ## Run them
 

@@ -1,6 +1,6 @@
 TARGET := riscv64imac-unknown-none-elf
 CARGO  := cargo
-CRATES := fee-type owned-type timed-lock payload-type delegate-vault allowance-lock epoch-lock payout-lock list-lock order-type cooldown-lock keyed-lock receipt-vault
+CRATES := fee-type owned-type timed-lock payload-type delegate-vault allowance-lock epoch-lock payout-lock list-lock order-type cooldown-lock keyed-lock receipt-vault frozen-type
 
 # ckb-std compiles a small C shim for RISC-V and, through the `cc` crate, looks for
 # `riscv64-unknown-elf-gcc`. A machine without that toolchain still builds with clang,

@@ -14,6 +14,7 @@ members = [
     "contracts/cooldown-lock",
     "contracts/keyed-lock",
     "contracts/receipt-vault",
+    "contracts/frozen-type",
 ]
 
 # The profile a real on-chain script ships with: small, no unwinding, overflow checks

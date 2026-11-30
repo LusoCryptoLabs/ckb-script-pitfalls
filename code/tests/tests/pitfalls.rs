@@ -1114,3 +1114,50 @@ fn p22_a_cell_found_by_its_shape() {
         refused(&receipt_tx(build, Beside::Plain), 3, "22 control: no receipt at all");
     }
 }
+
+// --- 23: frozen-type --------------------------------------------------------------
+
+/// A record of `len` bytes moved from Alice to Bob. With `change`, the byte at that offset
+/// is different in the output.
+fn frozen_tx(build: Build, len: usize, change: Option<usize>) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "frozen-type"));
+    let frozen = ctx.build_script(&code, Bytes::new()).expect("type");
+    let alice = wallet(&mut ctx, "alice");
+    let bob = wallet(&mut ctx, "bob");
+    let before: Vec<u8> = (0..len).map(|i| i as u8).collect();
+    let mut after = before.clone();
+    if let Some(at) = change {
+        after[at] = !after[at];
+    }
+    let cell = ctx.create_cell(
+        CellOutput::new_builder().capacity(CAP.pack()).lock(alice).type_(Some(frozen.clone()).pack()).build(),
+        Bytes::from(before),
+    );
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(cell).build())
+        .output(CellOutput::new_builder().capacity(CAP.pack()).lock(bob).type_(Some(frozen).pack()).build())
+        .output_data(Bytes::from(after).pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p23_a_read_cut_short_is_used_anyway() {
+    // A record of 160 bytes, 32 more than the script's buffer, with byte 150 rewritten.
+    let attack = |b| frozen_tx(b, 160, Some(150));
+    passed(&attack(Vulnerable), "23 vulnerable: byte 150 of a frozen record is rewritten");
+    refused(&attack(Fixed), 3, "23 fixed: a record that does not fit the buffer is refused");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the longest record that fits moves unchanged on both builds, and a
+        // change in it is refused on both, at its first byte and at its last.
+        passed(&frozen_tx(build, 128, None), "23 control: 128 bytes, unchanged");
+        refused(&frozen_tx(build, 128, Some(0)), 2, "23 control: the first byte changed");
+        refused(&frozen_tx(build, 128, Some(127)), 2, "23 control: the last byte changed");
+    }
+    // The compare itself works on the vulnerable build, over the bytes it read: the same
+    // long record with byte 100 rewritten is refused as changed. Only the tail is unseen.
+    refused(&frozen_tx(Vulnerable, 160, Some(100)), 2, "23 vulnerable: a change inside the first 128 bytes");
+    refused(&frozen_tx(Vulnerable, 160, Some(127)), 2, "23 vulnerable: the last byte it read");
+    passed(&frozen_tx(Vulnerable, 160, Some(128)), "23 vulnerable: the first byte it did not read");
+}
