@@ -52,6 +52,13 @@ four length bytes in front; compared with the bytes it carries it is never equal
 compare `raw_data()`. And two reads that can both fail: `a() != b()` over `Option`s lets
 `None == None` through, so turn each failure into an error before comparing.
 
+And a verifier that answers with a value beside the error. A proof check that returns
+`Ok(false)` for a proof that is well formed and false passes a bare `?`. For every proof
+and signature: **what does it return when the input parses and is wrong, and does the code
+read that?** The test is a well formed proof of another leaf, and it must be refused. A
+negative test that hands in garbage fails in the parser and proves nothing about the
+answer. Entry 18.
+
 ### 3. Which sums are shared between instances
 
 When several instances of a script run in one transaction, **all read the same outputs**.
@@ -127,7 +134,7 @@ A read syscall with a buffer smaller than the data returns `LengthNotEnough` and
 buffer anyway. A script that treats that as success, or reads into a fixed buffer without
 looking at the real length, accepts truncated data as whole. For every read: how big is the
 buffer, and what happens to the rest? Found in iCKB by ScaleBit (2024, UTI-1,
-informational).
+informational). Entry 23.
 
 ### 11. Which cells someone else can imitate
 
@@ -135,7 +142,7 @@ Output locks do not run. Anyone creates a cell with the same type, the same data
 look of somebody else's cell, and that cell's lock has no say. If the product finds "its"
 cells by shape and not by origin, an imitation passes for the real one; seen in iCKB's limit
 orders (ScaleBit, ENT1-1). For every cell the product looks for: how does it know it made
-it? Following a cell from a known genesis out point is one answer.
+it? Following a cell from a known genesis out point is one answer. Entry 22.
 
 ### 12. Heap and cycles
 
@@ -152,12 +159,32 @@ script whose witness carries whole other transactions met this on a test network
 exits with -1 (out of memory) on a batch an honest user built. The fix: `load_witness`
 once and read it through `WitnessArgsReader`, which borrows, and size the heap for the
 largest witness the product lets anyone build. The test pads the witness (150 KB,
-450 KB); the control, on the old build, fails with -1 first.
+450 KB); the control, on the old build, fails with -1 first. Entry 24.
 
 ### 13. The comments are the specification
 
 A comment that promises more than the code does is a defect, even when the code is the
 safer of the two. Every "roughly" is a number to measure once.
+
+### 14. Whose age a `since` proves
+
+A relative `since` proves the age of its own input and of no other. Read from "some input"
+of the group, or from the first, an old cell opens a new one beside it. Read it on every
+input of the group. The flags and the epoch fraction have their own traps: entries 09 and
+17. For every time rule: **which input's `since` is read, and is it the input the rule is
+about?** Entry 20.
+
+### 15. Which bytes nobody signed
+
+A signature covers what the signing scheme hashes, and no more. A payee, a price or an
+action read from a witness field outside that hash is chosen by whoever builds or relays
+the transaction, after the user signed. For every value the script acts on: **who signed
+it?** Entry 19.
+
+The other side: a message signed for one use that works again. A message that names the
+outputs and not the cell it spends is valid for the owner's next cell. Bind every signed
+message that is not the transaction itself (a voucher, an approval) to the script, the
+chain and one spent out point. Entry 21.
 
 ## Verify instead of recall
 
