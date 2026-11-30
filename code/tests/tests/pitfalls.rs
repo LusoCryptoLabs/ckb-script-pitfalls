@@ -1142,6 +1142,21 @@ fn frozen_tx(build: Build, len: usize, change: Option<usize>) -> Result<u64, Str
     verify(&mut ctx, tx)
 }
 
+/// A record of `len` bytes created by Alice from a plain cell of hers.
+fn frozen_create(build: Build, len: usize) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "frozen-type"));
+    let frozen = ctx.build_script(&code, Bytes::new()).expect("type");
+    let alice = wallet(&mut ctx, "alice");
+    let funding = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(alice.clone()).build(), Bytes::new());
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(funding).build())
+        .output(CellOutput::new_builder().capacity(CAP.pack()).lock(alice).type_(Some(frozen).pack()).build())
+        .output_data(Bytes::from((0..len).map(|i| i as u8).collect::<Vec<u8>>()).pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
 #[test]
 fn p23_a_read_cut_short_is_used_anyway() {
     // A record of 160 bytes, 32 more than the script's buffer, with byte 150 rewritten.
@@ -1160,6 +1175,12 @@ fn p23_a_read_cut_short_is_used_anyway() {
     refused(&frozen_tx(Vulnerable, 160, Some(100)), 2, "23 vulnerable: a change inside the first 128 bytes");
     refused(&frozen_tx(Vulnerable, 160, Some(127)), 2, "23 vulnerable: the last byte it read");
     passed(&frozen_tx(Vulnerable, 160, Some(128)), "23 vulnerable: the first byte it did not read");
+    // The refusal runs on creation too: with the fix no record longer than the buffer exists.
+    passed(&frozen_create(Vulnerable, 160), "23 vulnerable: a record of 160 bytes is created");
+    refused(&frozen_create(Fixed, 160), 3, "23 fixed: a record of 160 bytes cannot be created");
+    for build in [Vulnerable, Fixed] {
+        passed(&frozen_create(build, 128), "23 control: a record of 128 bytes is created");
+    }
 }
 
 // --- 24: publish-lock -------------------------------------------------------------
