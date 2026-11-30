@@ -5,10 +5,11 @@
 Ways a Nervos CKB script goes wrong that have each cost somebody something, written
 down so the next person does not pay for them again.
 
-Every entry here was found in a real script and reproduced in the VM against that script
-as it stood: 01 to 14 in scripts running on a public network, against the deployed
+Every entry up to 17 was found in a real script and reproduced in the VM against that
+script as it stood: 01 to 14 in scripts running on a public network, against the deployed
 binary, 15 in a project's published source before its deployment, and 16 on a public test
-network against the deployed binary. Each comes with a
+network against the deployed binary. From 18 on, an entry is a class, shown on a toy script in
+[`code/`](code/README.md) and not against a deployed one. Each comes with a
 test that fails on the old code and passes on the corrected one, with a control beside
 it. None of them is a theory. Most of them survived several review passes and a growing suite of example
 tests before somebody asked the right question.
@@ -55,6 +56,7 @@ to its real test.
 | [15](general/15-a-lock-anyone-can-open-is-an-owner-key.md) | A lock anyone can open is an owner key | A token owned by a protocol's delegating lock is minted by whoever uses the protocol |
 | [16](general/16-an-allowance-anyone-can-claim.md) | An allowance anyone can claim | Summed per owner, an allowance stated by a cell anyone can make cancels the owner's own cells |
 | [17](general/17-an-epoch-since-fraction-compares-unnormalized.md) | An epoch `since` fraction compares unnormalized | A length-zero fraction, epoch + 0/0, compares equal to a real boundary of epoch + i/l and opens the lock early |
+| [18](general/18-a-verifiers-answer-is-not-read.md) | A verifier's answer is not read | A proof check returns `Ok(false)` for a well formed proof that is false, and the script only propagates the error |
 
 ## Run them
 

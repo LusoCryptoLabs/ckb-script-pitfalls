@@ -1,0 +1,13 @@
+[package]
+name = "list-lock"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Toy lock for pitfall 18: a pool paid out to a list of claims by Merkle root, one claim at a time"
+
+[features]
+fixed = []
+
+[dependencies]
+ckb-std = "0.15"
+blake2b-ref = "0.3"

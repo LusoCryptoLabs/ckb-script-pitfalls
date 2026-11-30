@@ -841,3 +841,68 @@ fn p17_epoch_since_fraction_compares_unnormalized() {
     passed(&epoch_tx(Vulnerable, boundary, later), "17 control: a later epoch, vulnerable");
     passed(&epoch_tx(Fixed, boundary, later), "17 control: a later epoch, fixed");
 }
+
+// --- 18: list-lock ----------------------------------------------------------------
+
+fn list_hash(personal: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let mut h = Blake2bBuilder::new(32).personal(personal).build();
+    for p in parts {
+        h.update(p);
+    }
+    h.finalize(&mut out);
+    out
+}
+
+fn list_leaf(index: u64, owner: &Script, amount: u64) -> [u8; 32] {
+    list_hash(b"pitfall-18-leaf", &[&index.to_le_bytes(), owner.calc_script_hash().as_slice(), &amount.to_le_bytes()])
+}
+
+/// A pool of 1,000 CKB for a list of two claims: Alice 100 CKB, then Bob 200 CKB. `who`
+/// claims `amount` as the first claim, with Alice's proof (her sibling is Bob's leaf, on the
+/// right) and `side` as that step's side byte: 0 is the well formed one.
+fn list_tx(build: Build, who: &str, amount: u64, side: u8) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "list-lock"));
+    let alice = wallet(&mut ctx, "alice");
+    let bob = wallet(&mut ctx, "bob");
+    let claimant = wallet(&mut ctx, who);
+    let (first, second) = (list_leaf(0, &alice, 100 * CKB), list_leaf(1, &bob, 200 * CKB));
+    let root = list_hash(b"pitfall-18-pair", &[&first, &second]);
+    let lock = ctx.build_script(&code, Bytes::from(root.to_vec())).expect("lock");
+    let pool = ctx.create_cell(
+        CellOutput::new_builder().capacity(CAP.pack()).lock(lock.clone()).build(),
+        Bytes::from(0u64.to_le_bytes().to_vec()),
+    );
+    let mut claim = claimant.calc_script_hash().as_bytes().to_vec();
+    claim.extend_from_slice(&amount.to_le_bytes());
+    claim.push(side);
+    claim.extend_from_slice(&second);
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(pool).build())
+        .output(CellOutput::new_builder().capacity((CAP - amount).pack()).lock(lock).build())
+        .output_data(Bytes::from(1u64.to_le_bytes().to_vec()).pack())
+        .output(CellOutput::new_builder().capacity(amount.pack()).lock(claimant).build())
+        .output_data(Bytes::new().pack())
+        .witness(WitnessArgs::new_builder().lock(bytes_opt(&claim)).build().as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p18_a_verifiers_answer_is_not_read() {
+    // Mallory is not on the list. Her proof is Alice's: it parses, and it does not lead from
+    // her leaf to the root. The check answers Ok(false), and nothing reads the answer.
+    let attack = |b| list_tx(b, "mallory", 900 * CKB, 0);
+    passed(&attack(Vulnerable), "18 vulnerable: a false proof that parses pays 900 CKB");
+    refused(&attack(Fixed), 3, "18 fixed: the answer is read");
+    // The controls. Alice's claim, with the same proof, is true and passes on both builds.
+    // A proof that does not parse is refused on both: the vulnerable build does run the
+    // check, and its error is all it listens to.
+    for build in [Vulnerable, Fixed] {
+        passed(&list_tx(build, "alice", 100 * CKB, 0), "18 control: the listed claim");
+        refused(&list_tx(build, "mallory", 900 * CKB, 7), 2, "18 control: a proof that does not parse");
+    }
+    // And Alice with an amount she is not listed for is false too, on the fixed build.
+    refused(&list_tx(Fixed, "alice", 101 * CKB, 0), 3, "18 fixed: Alice for 101 CKB");
+}
