@@ -90,6 +90,27 @@ can build a transaction a fixed toy accepts and should not, the entry teaches a 
 does not hold, and we want to know. Open an issue with the transaction, or a pull request
 with the test. Your name goes in the entry and below.
 
+Where each fixed toy stands. "Standing since" is the date of the last change to what the
+fixed build accepts.
+
+| Toy | Entries | Fixed build standing since | Broken before by |
+| --- | --- | --- | --- |
+| `timed-lock` | 09 | 2026-09-18 | nobody yet |
+| `payload-type` | 10 | 2026-09-18 | nobody yet |
+| `owned-type` | 03, 07 | 2026-11-05 | the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
+| `allowance-lock` | 16 | 2026-11-05 | the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
+| `epoch-lock` | 17 | 2026-11-07 | nobody yet |
+| `fee-type` | 01, 02, 13 | 2026-11-19 | gpBlockchain ([#8](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/issues/8)), the maintainers ([#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
+| `payout-lock` | 01, 02 | 2026-11-19 | gpBlockchain ([#8](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/issues/8)) |
+| `delegate-vault` | 15 | 2026-11-19 | the maintainers ([#9](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/9), [#4](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/4)) |
+| `list-lock` | 18 | 2026-11-30 | nobody yet |
+| `order-type` | 19 | 2026-11-30 | nobody yet |
+| `cooldown-lock` | 20 | 2026-11-30 | nobody yet |
+| `keyed-lock` | 21 | 2026-11-30 | nobody yet |
+| `receipt-vault` | 22 | 2026-11-30 | nobody yet |
+| `frozen-type` | 23 | 2026-11-30 | nobody yet |
+| `publish-lock` | 24 | 2026-11-30 | nobody yet |
+
 ## Contributing
 
 An entry needs three things: the pattern, the transaction that exploits it, and the test
