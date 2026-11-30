@@ -83,10 +83,33 @@ depends on memory (mutation, the readers on the host, fuzzing a proof with an or
 attacks against the deployed script that spend nothing, and more), and the discipline of
 proof above. It is plain Markdown and reads as a checklist without the tool.
 
+## Break the fixed toys
+
+Every toy is built twice, and the fixed build is a claim: this class is closed here. If you
+can build a transaction a fixed toy accepts and should not, the entry teaches a fix that
+does not hold, and we want to know. Open an issue with the transaction, or a pull request
+with the test. Your name goes in the entry and below.
+
 ## Contributing
 
 An entry needs three things: the pattern, the transaction that exploits it, and the test
 that catches it with its control. A concern without a transaction is a question, and
-questions are welcome as issues.
+questions are welcome as issues. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps and
+[TEMPLATE.md](TEMPLATE.md) the shape of an entry.
 
-MIT.
+If what you found is in a deployed script that holds funds, tell its maintainers in
+private first. An entry is written after the fix is live.
+
+## Credits
+
+- **phroi**: the `since` values that cannot be compared, in entry
+  [09](general/09-since-flags.md)
+  ([ckb-devrel/ckb-proxy-locks#6](https://github.com/ckb-devrel/ckb-proxy-locks/issues/6)).
+- **gpBlockchain**: two gaps in the fixed toys of entry
+  [01](general/01-a-payment-sum-is-safe-only-against-itself.md)
+  ([#8](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/issues/8), fixed in
+  [#9](https://github.com/LusoCryptoLabs/ckb-script-pitfalls/pull/9)).
+
+Maintained by LusoCryptoLabs. MIT.
+
+中文: [上主网之前](BEFORE-MAINNET.zh-CN.md) (the launch sheet in Chinese).
