@@ -13,6 +13,9 @@ the entry teaches a fix that does not hold.
 Open an issue with the transaction, or a pull request with a test that fails on the fixed
 build. It has happened before, see [Credits](README.md#credits).
 
+A fix that changes what a fixed toy accepts also updates its row in the table under
+[Break the fixed toys](README.md#break-the-fixed-toys): the new date, and who broke it.
+
 ## 2. Add a class
 
 An entry needs three things:
