@@ -1,0 +1,12 @@
+[package]
+name = "frozen-type"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Toy type script for pitfall 23: a record cell whose data may never change"
+
+[features]
+fixed = []
+
+[dependencies]
+ckb-std = "0.15"

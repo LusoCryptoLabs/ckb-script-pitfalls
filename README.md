@@ -5,10 +5,11 @@
 Ways a Nervos CKB script goes wrong that have each cost somebody something, written
 down so the next person does not pay for them again.
 
-Every entry here was found in a real script and reproduced in the VM against that script
-as it stood: 01 to 14 in scripts running on a public network, against the deployed
+Every entry up to 17 was found in a real script and reproduced in the VM against that
+script as it stood: 01 to 14 in scripts running on a public network, against the deployed
 binary, 15 in a project's published source before its deployment, and 16 on a public test
-network against the deployed binary. Each comes with a
+network against the deployed binary. From 18 on, an entry is a class, shown on a toy script in
+[`code/`](code/README.md) and not against a deployed one. Each comes with a
 test that fails on the old code and passes on the corrected one, with a control beside
 it. None of them is a theory. Most of them survived several review passes and a growing suite of example
 tests before somebody asked the right question.
@@ -17,6 +18,9 @@ They are specific to how CKB works: a type script runs on inputs and on outputs,
 sees the whole transaction and nothing outside it, every instance in a transaction
 reads the same outputs, capacity is money, and a lock that always succeeds is a
 legitimate design. Solidity habits do not cover these.
+
+Launching soon? [Before mainnet](BEFORE-MAINNET.md) is a one page sheet of twenty questions
+to answer in writing first, each linked to its entry here.
 
 ## The rule that makes a review worth something
 
@@ -55,6 +59,13 @@ to its real test.
 | [15](general/15-a-lock-anyone-can-open-is-an-owner-key.md) | A lock anyone can open is an owner key | A token owned by a protocol's delegating lock is minted by whoever uses the protocol |
 | [16](general/16-an-allowance-anyone-can-claim.md) | An allowance anyone can claim | Summed per owner, an allowance stated by a cell anyone can make cancels the owner's own cells |
 | [17](general/17-an-epoch-since-fraction-compares-unnormalized.md) | An epoch `since` fraction compares unnormalized | A length-zero fraction, epoch + 0/0, compares equal to a real boundary of epoch + i/l and opens the lock early |
+| [18](general/18-a-verifiers-answer-is-not-read.md) | A verifier's answer is not read | A proof check returns `Ok(false)` for a well formed proof that is false, and the script only propagates the error |
+| [19](general/19-a-payee-read-from-a-witness-nobody-signs.md) | A payee read from a witness nobody signs | A term taken from a witness field no signature covers is chosen by whoever builds the transaction |
+| [20](general/20-a-relative-since-read-from-another-input.md) | A relative `since` read from another input | A relative `since` proves the age of its own input; read from any input or the first, an old cell opens a new one |
+| [21](general/21-a-signed-message-that-works-twice.md) | A signed message that works twice | A message that names the outputs and not the cell it spends is valid again for the owner's next cell |
+| [22](general/22-a-cell-found-by-its-shape.md) | A cell found by its shape | A receipt recognised by its data layout is a receipt anyone can write; only a type script says who made a cell |
+| [23](general/23-a-read-cut-short-is-used-anyway.md) | A read cut short is used anyway | A load into a buffer too small returns `LengthNotEnough` with the buffer filled; taken as success, the rest is never checked |
+| [24](general/24-the-largest-honest-input.md) | The largest honest input | A script that copies its witness at every step runs out of heap on a large honest transaction and exits with -1 |
 
 ## Run them
 

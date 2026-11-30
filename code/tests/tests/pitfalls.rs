@@ -841,3 +841,379 @@ fn p17_epoch_since_fraction_compares_unnormalized() {
     passed(&epoch_tx(Vulnerable, boundary, later), "17 control: a later epoch, vulnerable");
     passed(&epoch_tx(Fixed, boundary, later), "17 control: a later epoch, fixed");
 }
+
+// --- 18: list-lock ----------------------------------------------------------------
+
+fn list_hash(personal: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let mut h = Blake2bBuilder::new(32).personal(personal).build();
+    for p in parts {
+        h.update(p);
+    }
+    h.finalize(&mut out);
+    out
+}
+
+fn list_leaf(index: u64, owner: &Script, amount: u64) -> [u8; 32] {
+    list_hash(b"pitfall-18-leaf", &[&index.to_le_bytes(), owner.calc_script_hash().as_slice(), &amount.to_le_bytes()])
+}
+
+/// A pool of 1,000 CKB for a list of two claims: Alice 100 CKB, then Bob 200 CKB. `who`
+/// claims `amount` as the first claim, with Alice's proof (her sibling is Bob's leaf, on the
+/// right) and `side` as that step's side byte: 0 is the well formed one.
+fn list_tx(build: Build, who: &str, amount: u64, side: u8) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "list-lock"));
+    let alice = wallet(&mut ctx, "alice");
+    let bob = wallet(&mut ctx, "bob");
+    let claimant = wallet(&mut ctx, who);
+    let (first, second) = (list_leaf(0, &alice, 100 * CKB), list_leaf(1, &bob, 200 * CKB));
+    let root = list_hash(b"pitfall-18-pair", &[&first, &second]);
+    let lock = ctx.build_script(&code, Bytes::from(root.to_vec())).expect("lock");
+    let pool = ctx.create_cell(
+        CellOutput::new_builder().capacity(CAP.pack()).lock(lock.clone()).build(),
+        Bytes::from(0u64.to_le_bytes().to_vec()),
+    );
+    let mut claim = claimant.calc_script_hash().as_bytes().to_vec();
+    claim.extend_from_slice(&amount.to_le_bytes());
+    claim.push(side);
+    claim.extend_from_slice(&second);
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(pool).build())
+        .output(CellOutput::new_builder().capacity((CAP - amount).pack()).lock(lock).build())
+        .output_data(Bytes::from(1u64.to_le_bytes().to_vec()).pack())
+        .output(CellOutput::new_builder().capacity(amount.pack()).lock(claimant).build())
+        .output_data(Bytes::new().pack())
+        .witness(WitnessArgs::new_builder().lock(bytes_opt(&claim)).build().as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p18_a_verifiers_answer_is_not_read() {
+    // Mallory is not on the list. Her proof is Alice's: it parses, and it does not lead from
+    // her leaf to the root. The check answers Ok(false), and nothing reads the answer.
+    let attack = |b| list_tx(b, "mallory", 900 * CKB, 0);
+    passed(&attack(Vulnerable), "18 vulnerable: a false proof that parses pays 900 CKB");
+    refused(&attack(Fixed), 3, "18 fixed: the answer is read");
+    // The controls. Alice's claim, with the same proof, is true and passes on both builds.
+    // A proof that does not parse is refused on both: the vulnerable build does run the
+    // check, and its error is all it listens to.
+    for build in [Vulnerable, Fixed] {
+        passed(&list_tx(build, "alice", 100 * CKB, 0), "18 control: the listed claim");
+        refused(&list_tx(build, "mallory", 900 * CKB, 7), 2, "18 control: a proof that does not parse");
+    }
+    // And Alice with an amount she is not listed for is false too, on the fixed build.
+    refused(&list_tx(Fixed, "alice", 101 * CKB, 0), 3, "18 fixed: Alice for 101 CKB");
+}
+
+// --- 19: order-type ---------------------------------------------------------------
+
+/// Alice's order: a cell of 1,000 CKB for 300 CKB. Mallory fills it. The witness of the
+/// order's input names `named` as the owner to pay, and 300 CKB go to `paid`.
+fn order_tx(build: Build, named: &str, paid: &str) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "order-type"));
+    let order_type = ctx.build_script(&code, Bytes::new()).expect("type");
+    let open = wallet(&mut ctx, "opens-for-anyone");
+    let alice = wallet(&mut ctx, "alice");
+    let mallory = wallet(&mut ctx, "mallory");
+    let named = wallet(&mut ctx, named);
+    let paid = wallet(&mut ctx, paid);
+    let mut data = alice.calc_script_hash().as_bytes().to_vec();
+    data.extend_from_slice(&(300 * CKB).to_le_bytes());
+    let order = ctx.create_cell(
+        CellOutput::new_builder().capacity(CAP.pack()).lock(open).type_(Some(order_type).pack()).build(),
+        Bytes::from(data),
+    );
+    let cash = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(mallory.clone()).build(), Bytes::new());
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(order).build())
+        .input(CellInput::new_builder().previous_output(cash).build())
+        .output(CellOutput::new_builder().capacity((300 * CKB).pack()).lock(paid).build())
+        .output_data(Bytes::new().pack())
+        // What the filler keeps: the order's 1,000 CKB and the change.
+        .output(CellOutput::new_builder().capacity((2 * CAP - 300 * CKB).pack()).lock(mallory).build())
+        .output_data(Bytes::new().pack())
+        .witness(WitnessArgs::new_builder().input_type(bytes_opt(named.calc_script_hash().as_slice())).build().as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p19_a_payee_read_from_a_witness_nobody_signs() {
+    // Mallory fills Alice's order, writes her own lock hash in the witness and pays herself.
+    let attack = |b| order_tx(b, "mallory", "mallory");
+    passed(&attack(Vulnerable), "19 vulnerable: the filler names herself and takes the order for nothing");
+    refused(&attack(Fixed), 3, "19 fixed: the owner in the cell's data is not paid");
+    // The controls: the fill that names and pays Alice passes on both builds, and one that
+    // names Alice and pays Mallory is refused on both, so the payment is checked either way.
+    for build in [Vulnerable, Fixed] {
+        passed(&order_tx(build, "alice", "alice"), "19 control: Alice named and paid");
+        refused(&order_tx(build, "alice", "mallory"), 3, "19 control: Alice named, Mallory paid");
+    }
+}
+
+// --- 20: cooldown-lock ------------------------------------------------------------
+
+/// A relative `since` of `blocks` blocks.
+fn blocks_old(blocks: u64) -> u64 {
+    ckb_std::since::Since::from_block_number(blocks, false).expect("since").as_u64()
+}
+
+/// A cell under `cooldown-lock` with a delay of 100 blocks, spent with `since` on its own
+/// input. With `beside`, a plain cell of Mallory's is spent in the same transaction with
+/// that `since`.
+fn cooldown_tx(build: Build, since: u64, beside: Option<u64>) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "cooldown-lock"));
+    let lock = ctx.build_script(&code, Bytes::from(100u64.to_le_bytes().to_vec())).expect("lock");
+    let mallory = wallet(&mut ctx, "mallory");
+    let cell = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(lock).build(), Bytes::new());
+    let mut b = TransactionBuilder::default().input(CellInput::new_builder().since(since.pack()).previous_output(cell).build());
+    let mut total = CAP;
+    if let Some(other) = beside {
+        let old = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(mallory.clone()).build(), Bytes::new());
+        b = b.input(CellInput::new_builder().since(other.pack()).previous_output(old).build());
+        total += CAP;
+    }
+    let tx = b
+        .output(CellOutput::new_builder().capacity(total.pack()).lock(mallory).build())
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p20_a_relative_since_read_from_another_input() {
+    // The cooldown cell carries no since at all. Mallory's own cell, 100 blocks old, is
+    // spent beside it and carries the since the lock looks for.
+    let attack = |b| cooldown_tx(b, 0, Some(blocks_old(100)));
+    passed(&attack(Vulnerable), "20 vulnerable: another input's since opens the cell");
+    refused(&attack(Fixed), 3, "20 fixed: the cell's own input carries no since");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the cell's own since at the delay passes, alone or beside another
+        // input; one block short is refused, and so is no since at all.
+        passed(&cooldown_tx(build, blocks_old(100), None), "20 control: the cell's own since");
+        passed(&cooldown_tx(build, blocks_old(100), Some(0)), "20 control: the cell's own since, beside a plain input");
+        refused(&cooldown_tx(build, blocks_old(99), None), 3, "20 control: one block short");
+        refused(&cooldown_tx(build, 0, None), 3, "20 control: no since");
+        refused(&cooldown_tx(build, 0, Some(blocks_old(99))), 3, "20 control: another input, one block short");
+    }
+}
+
+// --- 21: keyed-lock ---------------------------------------------------------------
+
+/// Alice holds two cells of 1,000 CKB under `keyed-lock`. She authorizes one payment of
+/// 1,000 CKB to Bob from cell `authorized`. The transaction spends cell `spent` with that
+/// witness and sends the 1,000 CKB to `to`.
+fn keyed_tx(build: Build, authorized: usize, spent: usize, to: &str) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "keyed-lock"));
+    let key = [0xA1u8; 32];
+    let lock = ctx.build_script(&code, Bytes::from(key.to_vec())).expect("lock");
+    let bob = wallet(&mut ctx, "bob");
+    let to = wallet(&mut ctx, to);
+    let cells: Vec<_> = (0..2)
+        .map(|_| ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(lock.clone()).build(), Bytes::new()))
+        .collect();
+    assert_ne!(cells[0].as_slice(), cells[1].as_slice(), "two cells, two out points");
+
+    // What Alice authorized: her key, the cell she spends (the fixed build's message names
+    // it; as first written the message does not), and the output paying Bob.
+    let payment = CellOutput::new_builder().capacity(CAP.pack()).lock(bob).build();
+    let mut message = key.to_vec();
+    if build == Fixed {
+        message.extend_from_slice(cells[authorized].as_slice());
+    }
+    message.extend_from_slice(payment.as_slice());
+    message.extend_from_slice(&0u64.to_le_bytes());
+    let witness = WitnessArgs::new_builder().lock(bytes_opt(&blake2b_256(&message))).build();
+
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(cells[spent].clone()).build())
+        .output(CellOutput::new_builder().capacity(CAP.pack()).lock(to).build())
+        .output_data(Bytes::new().pack())
+        .witness(witness.as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p21_a_signed_message_that_works_twice() {
+    // Alice authorized one payment to Bob, from her first cell. The same witness, byte for
+    // byte, spends her second cell to Bob as well.
+    let replay = |b| keyed_tx(b, 0, 1, "bob");
+    passed(&replay(Vulnerable), "21 vulnerable: the witness for one cell spends the other");
+    refused(&replay(Fixed), 3, "21 fixed: the message names the first cell");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the payment as authorized passes, from either cell when that is the
+        // cell named; the same witness over another output is refused, so the message is
+        // checked on both builds.
+        passed(&keyed_tx(build, 0, 0, "bob"), "21 control: the payment Alice authorized");
+        passed(&keyed_tx(build, 1, 1, "bob"), "21 control: the same from her second cell, authorized for it");
+        refused(&keyed_tx(build, 0, 0, "mallory"), 3, "21 control: the witness with another payee");
+    }
+}
+
+// --- 22: receipt-vault ------------------------------------------------------------
+
+/// What is spent beside the vault.
+#[derive(Clone, Copy)]
+enum Beside {
+    /// A receipt for 900 CKB that carries the issuer's type, held by Alice.
+    Issued,
+    /// A cell Mallory made with the same forty bytes of data and no type.
+    Imitated,
+    /// A plain cell of Mallory's, with no data.
+    Plain,
+}
+
+/// A vault of 1,000 CKB and one cell of 100 CKB spent beside it. The vault goes on with
+/// 100 CKB and the holder of the other cell takes 1,000 CKB.
+fn receipt_tx(build: Build, beside: Beside) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "receipt-vault"));
+    // The issuer's type script. In the test it is a script that always succeeds, with args
+    // of its own: the vault only needs its hash, and issuing is not the subject here.
+    let issuer = wallet(&mut ctx, "receipt-issuer");
+    let issuer_hash = issuer.calc_script_hash();
+    let vault_lock = ctx.build_script(&code, issuer_hash.as_bytes()).expect("lock");
+    let vault = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(vault_lock.clone()).build(), Bytes::new());
+
+    let mut receipt = issuer_hash.as_bytes().to_vec();
+    receipt.extend_from_slice(&(900 * CKB).to_le_bytes());
+    let holder = wallet(&mut ctx, if matches!(beside, Beside::Issued) { "alice" } else { "mallory" });
+    let cell = CellOutput::new_builder().capacity((100 * CKB).pack()).lock(holder.clone());
+    let other = match beside {
+        Beside::Issued => ctx.create_cell(cell.type_(Some(issuer).pack()).build(), Bytes::from(receipt)),
+        Beside::Imitated => ctx.create_cell(cell.build(), Bytes::from(receipt)),
+        Beside::Plain => ctx.create_cell(cell.build(), Bytes::new()),
+    };
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(vault).build())
+        .input(CellInput::new_builder().previous_output(other).build())
+        .output(CellOutput::new_builder().capacity((100 * CKB).pack()).lock(vault_lock).build())
+        .output_data(Bytes::new().pack())
+        .output(CellOutput::new_builder().capacity(CAP.pack()).lock(holder).build())
+        .output_data(Bytes::new().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p22_a_cell_found_by_its_shape() {
+    // Mallory's cell has the data of a receipt for 900 CKB and nothing else of one.
+    let attack = |b| receipt_tx(b, Beside::Imitated);
+    passed(&attack(Vulnerable), "22 vulnerable: forty bytes of data redeem 900 CKB");
+    refused(&attack(Fixed), 3, "22 fixed: a cell without the issuer's type is no receipt");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the issued receipt is redeemed on both builds, and a cell with no
+        // data opens nothing on either, so the vulnerable build does ask for a receipt.
+        passed(&receipt_tx(build, Beside::Issued), "22 control: the issued receipt");
+        refused(&receipt_tx(build, Beside::Plain), 3, "22 control: no receipt at all");
+    }
+}
+
+// --- 23: frozen-type --------------------------------------------------------------
+
+/// A record of `len` bytes moved from Alice to Bob. With `change`, the byte at that offset
+/// is different in the output.
+fn frozen_tx(build: Build, len: usize, change: Option<usize>) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "frozen-type"));
+    let frozen = ctx.build_script(&code, Bytes::new()).expect("type");
+    let alice = wallet(&mut ctx, "alice");
+    let bob = wallet(&mut ctx, "bob");
+    let before: Vec<u8> = (0..len).map(|i| i as u8).collect();
+    let mut after = before.clone();
+    if let Some(at) = change {
+        after[at] = !after[at];
+    }
+    let cell = ctx.create_cell(
+        CellOutput::new_builder().capacity(CAP.pack()).lock(alice).type_(Some(frozen.clone()).pack()).build(),
+        Bytes::from(before),
+    );
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(cell).build())
+        .output(CellOutput::new_builder().capacity(CAP.pack()).lock(bob).type_(Some(frozen).pack()).build())
+        .output_data(Bytes::from(after).pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p23_a_read_cut_short_is_used_anyway() {
+    // A record of 160 bytes, 32 more than the script's buffer, with byte 150 rewritten.
+    let attack = |b| frozen_tx(b, 160, Some(150));
+    passed(&attack(Vulnerable), "23 vulnerable: byte 150 of a frozen record is rewritten");
+    refused(&attack(Fixed), 3, "23 fixed: a record that does not fit the buffer is refused");
+    for build in [Vulnerable, Fixed] {
+        // The controls: the longest record that fits moves unchanged on both builds, and a
+        // change in it is refused on both, at its first byte and at its last.
+        passed(&frozen_tx(build, 128, None), "23 control: 128 bytes, unchanged");
+        refused(&frozen_tx(build, 128, Some(0)), 2, "23 control: the first byte changed");
+        refused(&frozen_tx(build, 128, Some(127)), 2, "23 control: the last byte changed");
+    }
+    // The compare itself works on the vulnerable build, over the bytes it read: the same
+    // long record with byte 100 rewritten is refused as changed. Only the tail is unseen.
+    refused(&frozen_tx(Vulnerable, 160, Some(100)), 2, "23 vulnerable: a change inside the first 128 bytes");
+    refused(&frozen_tx(Vulnerable, 160, Some(127)), 2, "23 vulnerable: the last byte it read");
+    passed(&frozen_tx(Vulnerable, 160, Some(128)), "23 vulnerable: the first byte it did not read");
+}
+
+// --- 24: publish-lock -------------------------------------------------------------
+
+/// Alice's bond of 1,000 CKB for a document of `len` bytes, opened by Alice with a document
+/// in the witness: the one committed to, or with `wrong` one that differs in its last byte.
+fn publish_tx(build: Build, len: usize, wrong: bool) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "publish-lock"));
+    let alice = wallet(&mut ctx, "alice");
+    let document: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+    let mut args = alice.calc_script_hash().as_bytes().to_vec();
+    args.extend_from_slice(&blake2b_256(&document));
+    let lock = ctx.build_script(&code, Bytes::from(args)).expect("lock");
+    let bond = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(lock).build(), Bytes::new());
+    let cash = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(alice.clone()).build(), Bytes::new());
+    let mut shown = document;
+    if wrong {
+        *shown.last_mut().expect("a document") ^= 1;
+    }
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(bond).build())
+        .input(CellInput::new_builder().previous_output(cash).build())
+        .output(CellOutput::new_builder().capacity((2 * CAP).pack()).lock(alice).build())
+        .output_data(Bytes::new().pack())
+        .witness(WitnessArgs::new_builder().lock(bytes_opt(&shown)).build().as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+/// The script ran out of heap: the allocator fails, the panic handler exits with -1.
+fn out_of_heap(res: &Result<u64, String>, what: &str) {
+    let e = res.as_ref().err().unwrap_or_else(|| panic!("{what}: expected a failure, it passed"));
+    assert!(e.contains("error code -1 "), "{what}: wanted exit -1, got {e}");
+}
+
+#[test]
+fn p24_the_largest_honest_input() {
+    const KB: usize = 1024;
+    // The honest transaction with a document of 200 KB, which fits a transaction with room
+    // to spare. As first written the script runs out of heap and Alice cannot open her bond.
+    out_of_heap(&publish_tx(Vulnerable, 200 * KB, false), "24 vulnerable: the honest document of 200 KB");
+    passed(&publish_tx(Fixed, 200 * KB, false), "24 fixed: the same transaction, the witness read in place");
+    // The controls. The same transaction with a document of 64 KB passes on both builds, so
+    // nothing but the size is wrong with the large one. A document that is not the one
+    // committed to is refused by name on both, and at 200 KB on the fixed build.
+    for build in [Vulnerable, Fixed] {
+        passed(&publish_tx(build, 64 * KB, false), "24 control: 64 KB");
+        refused(&publish_tx(build, 64 * KB, true), 4, "24 control: another document of 64 KB");
+    }
+    refused(&publish_tx(Fixed, 200 * KB, true), 4, "24 fixed: another document of 200 KB");
+    // Where each build stops, measured: as first written between 64 KB and 80 KB, and with
+    // the witness read in place between 250 KB and 256 KB. The heap is still the limit.
+    out_of_heap(&publish_tx(Vulnerable, 80 * KB, false), "24 vulnerable: 80 KB");
+    passed(&publish_tx(Fixed, 250 * KB, false), "24 fixed: 250 KB");
+    out_of_heap(&publish_tx(Fixed, 256 * KB, false), "24 fixed: 256 KB");
+}

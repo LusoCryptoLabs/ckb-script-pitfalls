@@ -70,6 +70,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cooldown-lock"
+version = "0.1.0"
+dependencies = [
+ "ckb-std",
+]
+
+[[package]]
 name = "delegate-vault"
 version = "0.1.0"
 dependencies = [
@@ -97,10 +104,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
+name = "frozen-type"
+version = "0.1.0"
+dependencies = [
+ "ckb-std",
+]
+
+[[package]]
 name = "gcd"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d758ba1b47b00caf47f24925c0074ecb20d6dfcffe7f6d53395c0465674841a"
+
+[[package]]
+name = "keyed-lock"
+version = "0.1.0"
+dependencies = [
+ "blake2b-ref",
+ "ckb-std",
+]
+
+[[package]]
+name = "list-lock"
+version = "0.1.0"
+dependencies = [
+ "blake2b-ref",
+ "ckb-std",
+]
 
 [[package]]
 name = "molecule"
@@ -109,6 +139,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4fd9767ab5e5f2ea40f71ff4c8bdb633c50509052e093c2fdd0e390a749dfa3"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "order-type"
+version = "0.1.0"
+dependencies = [
+ "ckb-std",
 ]
 
 [[package]]
@@ -128,6 +165,21 @@ dependencies = [
 
 [[package]]
 name = "payout-lock"
+version = "0.1.0"
+dependencies = [
+ "ckb-std",
+]
+
+[[package]]
+name = "publish-lock"
+version = "0.1.0"
+dependencies = [
+ "blake2b-ref",
+ "ckb-std",
+]
+
+[[package]]
+name = "receipt-vault"
 version = "0.1.0"
 dependencies = [
  "ckb-std",

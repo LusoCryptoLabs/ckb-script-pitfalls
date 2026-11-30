@@ -1,0 +1,12 @@
+[package]
+name = "receipt-vault"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Toy lock for pitfall 22: a vault that pays out against the receipt cells spent beside it"
+
+[features]
+fixed = []
+
+[dependencies]
+ckb-std = "0.15"
