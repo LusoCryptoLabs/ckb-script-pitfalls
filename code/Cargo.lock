@@ -120,6 +120,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "order-type"
+version = "0.1.0"
+dependencies = [
+ "ckb-std",
+]
+
+[[package]]
 name = "owned-type"
 version = "0.1.0"
 dependencies = [

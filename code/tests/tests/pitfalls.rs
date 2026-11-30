@@ -906,3 +906,50 @@ fn p18_a_verifiers_answer_is_not_read() {
     // And Alice with an amount she is not listed for is false too, on the fixed build.
     refused(&list_tx(Fixed, "alice", 101 * CKB, 0), 3, "18 fixed: Alice for 101 CKB");
 }
+
+// --- 19: order-type ---------------------------------------------------------------
+
+/// Alice's order: a cell of 1,000 CKB for 300 CKB. Mallory fills it. The witness of the
+/// order's input names `named` as the owner to pay, and 300 CKB go to `paid`.
+fn order_tx(build: Build, named: &str, paid: &str) -> Result<u64, String> {
+    let mut ctx = Context::default();
+    let code = ctx.deploy_cell(load(build, "order-type"));
+    let order_type = ctx.build_script(&code, Bytes::new()).expect("type");
+    let open = wallet(&mut ctx, "opens-for-anyone");
+    let alice = wallet(&mut ctx, "alice");
+    let mallory = wallet(&mut ctx, "mallory");
+    let named = wallet(&mut ctx, named);
+    let paid = wallet(&mut ctx, paid);
+    let mut data = alice.calc_script_hash().as_bytes().to_vec();
+    data.extend_from_slice(&(300 * CKB).to_le_bytes());
+    let order = ctx.create_cell(
+        CellOutput::new_builder().capacity(CAP.pack()).lock(open).type_(Some(order_type).pack()).build(),
+        Bytes::from(data),
+    );
+    let cash = ctx.create_cell(CellOutput::new_builder().capacity(CAP.pack()).lock(mallory.clone()).build(), Bytes::new());
+    let tx = TransactionBuilder::default()
+        .input(CellInput::new_builder().previous_output(order).build())
+        .input(CellInput::new_builder().previous_output(cash).build())
+        .output(CellOutput::new_builder().capacity((300 * CKB).pack()).lock(paid).build())
+        .output_data(Bytes::new().pack())
+        // What the filler keeps: the order's 1,000 CKB and the change.
+        .output(CellOutput::new_builder().capacity((2 * CAP - 300 * CKB).pack()).lock(mallory).build())
+        .output_data(Bytes::new().pack())
+        .witness(WitnessArgs::new_builder().input_type(bytes_opt(named.calc_script_hash().as_slice())).build().as_bytes().pack())
+        .build();
+    verify(&mut ctx, tx)
+}
+
+#[test]
+fn p19_a_payee_read_from_a_witness_nobody_signs() {
+    // Mallory fills Alice's order, writes her own lock hash in the witness and pays herself.
+    let attack = |b| order_tx(b, "mallory", "mallory");
+    passed(&attack(Vulnerable), "19 vulnerable: the filler names herself and takes the order for nothing");
+    refused(&attack(Fixed), 3, "19 fixed: the owner in the cell's data is not paid");
+    // The controls: the fill that names and pays Alice passes on both builds, and one that
+    // names Alice and pays Mallory is refused on both, so the payment is checked either way.
+    for build in [Vulnerable, Fixed] {
+        passed(&order_tx(build, "alice", "alice"), "19 control: Alice named and paid");
+        refused(&order_tx(build, "alice", "mallory"), 3, "19 control: Alice named, Mallory paid");
+    }
+}

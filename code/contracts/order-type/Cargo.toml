@@ -1,0 +1,12 @@
+[package]
+name = "order-type"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Toy type script for pitfall 19: an offer anyone may fill by paying its owner the price"
+
+[features]
+fixed = []
+
+[dependencies]
+ckb-std = "0.15"
